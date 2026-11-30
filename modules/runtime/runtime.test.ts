@@ -1864,6 +1864,47 @@ const STRUCTURED = [
 // The map's example needs tiles these tests do not hold; it is checked on a city below.
 /** Drawings without lists in their examples that mark their words all the same. */
 const EDITABLE = [...STRUCTURED, "node", "callout", "gauge", "stat", "leader-label", "region", "label"];
+it("draws a mind map's centre as a part holding its branches, and says how much room its topics need", async () => {
+  const example = (seed("drawings") as DrawingMaterial[]).find((m) => m.id === "mindmap")!.example as { center: string; branches: { id: string; label: string; children?: unknown[] }[] };
+  // The same map with forty more points under its first branch.
+  const more = structuredClone(example);
+  more.branches[0].children = [...(more.branches[0].children ?? []), ...Array.from({ length: 40 }, (_, i) => ({ id: `p${i}`, label: `要点 ${i}` }))];
+  work.materials = { mindmap: libraryDrawing("mindmap") };
+  work.scenes.root = {
+    ...work.scenes.root,
+    modules: [
+      { id: "small", drawingId: "mindmap", data: example, bounds: { x: 0, y: 0, width: 760, height: 380 } },
+      { id: "big", drawingId: "mindmap", data: more, bounds: { x: 0, y: 500, width: 760, height: 380 } },
+    ],
+    links: [],
+    checks: [],
+  };
+  await open();
+  const read = await page.evaluate(() => {
+    const view = window.drawyView;
+    return {
+      centre: view.editMap("small")!.parts.find((p) => p.path === "center"),
+      toggles: view.editMap("small")!.toggles.map((g) => g.path),
+      small: view.needs("small"),
+      big: view.needs("big"),
+      crowded: view.crowded().map((c) => c.moduleId),
+    };
+  });
+  expect(await page.evaluate(() => window.drawyErrors)).toEqual([]);
+  expect(read.centre).toMatchObject({ children: "branches" });
+  // Every topic with topics under it can be folded where its lines leave it.
+  const parents = (list: { id: string; children?: unknown[] }[], at: string): string[] =>
+    list.flatMap((n, i) => {
+      const path = `${at}.${n.id ? "#" + n.id : i}`;
+      return n.children?.length ? [path + ".collapsed", ...parents(n.children as { id: string }[], path + ".children")] : [];
+    });
+  expect(read.toggles.sort()).toEqual(parents(example.branches, "branches").sort());
+  // The example fits its box; forty more points need about forty more lines.
+  expect(read.small!.width).toBeLessThanOrEqual(760);
+  expect(read.small!.height).toBeLessThanOrEqual(380);
+  expect(read.big!.height).toBeGreaterThan(read.small!.height + 40 * 14 * 2);
+  expect(read.crowded).toEqual(["big"]);
+});
 it("marks every word a structured library drawing draws from its example as the data it comes from", async () => {
   const drawings = (seed("drawings") as DrawingMaterial[]).filter((m) => EDITABLE.includes(m.id));
   work.materials = Object.fromEntries([...drawings.map((m) => libraryDrawing(m.id)), ...seed("effects").map((m) => useOf(m)!)].map((m) => [m.id, m]));

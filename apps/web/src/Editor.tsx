@@ -441,10 +441,11 @@ function Selected({
   );
 }
 
-/** What the part selected inside a module is called: the list it is in and its place. */
+/** What the part selected inside a module is called: the list it is in and its place, or a
+ * node of a tree by its words. */
 function partTitle(t: ReturnType<typeof useT>, work: Work, module: Instance, path: string) {
   const steps = trailOf(work, module, path).filter((s) => s.place !== undefined);
-  return steps.map((s) => `${s.label?.[t.locale] ?? s.key} ${s.place}`).join(" › ") || t.edit.content;
+  return steps.map((s) => s.named ?? `${s.label?.[t.locale] ?? s.key} ${s.place}`).join(" › ") || t.edit.content;
 }
 
 const round = (n: number) => Math.round(n * 10) / 10;
@@ -1066,7 +1067,7 @@ function Shared({
 export function ShortcutSheet({ close }: { close: () => void }) {
   const t = useT(),
     s = t.edit.shortcuts;
-  const groups = ["tools", "selection", "arrange", "view"] as const;
+  const groups = ["tools", "selection", "items", "arrange", "view"] as const;
   return (
     <Dialog title={s.heading} wide onClose={close}>
       <div className={cx("keys-sheet")}>
@@ -1103,26 +1104,36 @@ export function ShortcutSheet({ close }: { close: () => void }) {
 
 /** Words being changed where they are drawn: a field laid over them at their size. Enter
  * or leaving keeps the change, Escape takes it back. */
+/** Words to change where they are drawn: those pointed at, or a new item's, with the keys
+ * typed for it before its field was there. */
+export type Retyped = Extract<Pointed, { kind: "text" }> & { typed?: () => string };
 export function Retype({
   pointed,
   stage,
   done,
 }: {
-  pointed: Extract<Pointed, { kind: "text" }>;
+  pointed: Retyped;
   stage: HTMLElement;
   done: (text: string | null) => void;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
-  const [text, setText] = useState(pointed.text);
+  const [typed] = useState(() => pointed.typed?.() ?? "");
+  const [text, setText] = useState(typed || pointed.text);
   const finished = useRef(false);
+  // Done, the field lets go of the keyboard at once, so keys pressed straight after go to
+  // the canvas (Enter for the next item) instead of to a field on its way out.
   const finish = (value: string | null) => {
     if (finished.current) return;
     finished.current = true;
     done(value);
+    ref.current?.blur();
   };
   useEffect(() => {
-    ref.current!.focus();
-    ref.current!.select();
+    const el = ref.current!;
+    el.focus();
+    // Words typed already go on; words not yet typed are typed over.
+    if (typed) el.setSelectionRange(el.value.length, el.value.length);
+    else el.select();
   }, []);
   useLayoutEffect(() => {
     const el = ref.current!;
@@ -1162,6 +1173,13 @@ export function Retype({
         if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
           e.preventDefault();
           finish(text);
+        }
+        // Words of an item end with Tab as in a mind map: kept, and Tab then goes to the item,
+        // which makes one under it.
+        if (e.key === "Tab" && pointed.path && !e.nativeEvent.isComposing) {
+          e.preventDefault();
+          finish(text);
+          dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", code: "Tab", shiftKey: e.shiftKey }));
         }
       }}
       onBlur={() => finish(text)}

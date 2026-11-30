@@ -304,7 +304,7 @@ export default function DesktopWorkPage({ session, asking, feedback, go }: Shell
         )}
         {retyping && stage.current && (
           <Retype
-            key={retyping.moduleId + ":" + retyping.text}
+            key={[retyping.moduleId, retyping.path, retyping.text].join(":")}
             pointed={retyping}
             stage={stage.current}
             done={retyped}

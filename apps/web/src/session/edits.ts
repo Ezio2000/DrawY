@@ -1,5 +1,5 @@
-import type { Work, WorkEdit } from "../../../../modules/contracts/index.ts";
-import { applied, showable } from "../../../../modules/editing/index.ts";
+import type { Bounds, Work, WorkEdit } from "../../../../modules/contracts/index.ts";
+import { applied, moveParts, showable } from "../../../../modules/editing/index.ts";
 import { api } from "../api.ts";
 import type { Context } from "./types.ts";
 
@@ -33,8 +33,9 @@ export class Edits {
   /** Commits a hand edit; resolves to the work it saved, or nothing when `make` had no
    * edit to make. `make` may run twice (for the draft and for real), so it must not do
    * anything that can only happen once. `back` is the revision the edit lays the work back
-   * or forth to, when it undoes or redoes a step. */
-  commit(make: (work: Work) => WorkEdit | null, back?: number): Promise<Work | undefined> {
+   * or forth to, when it undoes or redoes a step; `joins` makes it part of the step before
+   * it rather than a step of its own. */
+  commit(make: (work: Work) => WorkEdit | null, { back, joins }: { back?: number; joins?: boolean } = {}): Promise<Work | undefined> {
     const { revisions } = this.ctx;
     if (this.ctx.id === "_blank" && this.ctx.host.materialize) {
       const w = revisions.work;
@@ -80,8 +81,9 @@ export class Edits {
         settle(false);
         revisions.edited(saved);
         // Each edit is a step to go back over, unless it is a step being undone or redone.
-        this.ctx.history.record(w, saved);
+        this.ctx.history.record(w, saved, joins);
         this.ctx.changed();
+        if (!this.ctx.history.replaying && !joins) void this.room(edit, saved);
         return saved;
       } catch (e) {
         settle(true);
@@ -94,4 +96,28 @@ export class Edits {
   }
 
   change = (make: (work: Work) => WorkEdit | null) => this.commit(make).then((w) => !!w);
+
+  /** Gives the modules whose data a hand edit changed the room their drawings say they need,
+   * once they are drawn with it, as part of the same step: a mind map a person adds topics
+   * to grows around its middle instead of crowding them. A module never shrinks by itself. */
+  private async room(edit: WorkEdit, saved: Work) {
+    const view = this.ctx.view;
+    const changed = (edit.modules ?? []).filter((m) => m.data);
+    if (!view?.needs || !changed.length) return;
+    if ((await view.drawn(changed.map((m) => m.id), saved.revision)) !== "drawn") return;
+    const scenes = new Map<string, { id: string; bounds: Bounds }[]>();
+    for (const { id, scene } of changed) {
+      const sceneId = scene ?? this.ctx.revisions.work?.rootSceneId;
+      const m = sceneId ? this.ctx.revisions.work?.scenes[sceneId]?.modules.find((x) => x.id === id) : undefined;
+      const needs = view.needs(id);
+      if (!m || !sceneId || !needs || (needs.width <= m.bounds.width && needs.height <= m.bounds.height)) continue;
+      const b = m.bounds,
+        width = Math.max(b.width, needs.width),
+        height = Math.max(b.height, needs.height);
+      const moves = scenes.get(sceneId) ?? [];
+      moves.push({ id, bounds: { x: b.x - (width - b.width) / 2, y: b.y - (height - b.height) / 2, width, height } });
+      scenes.set(sceneId, moves);
+    }
+    for (const [sceneId, moves] of scenes) await this.commit((w) => moveParts(w, sceneId, moves), { joins: true }).catch(() => {});
+  }
 }

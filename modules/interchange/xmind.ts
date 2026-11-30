@@ -8,15 +8,31 @@ import { MINDMAP } from "./library.ts";
  * the map in content.json, XMind 8 in content.xml, and a file written here holds both, so
  * either opens it. Each sheet comes in as one mind map, its central topic the centre and its
  * topics the branches and their points, as deep as they go; a scene's mind maps go out as
- * the sheets of one file. What a mind map has no place for (floating topics, relationships,
- * summaries, boundaries, and the notes, labels, markers, pictures and links on topics) is
- * left out and counted. */
+ * the sheets of one file. A topic's priority marker (1 to 4, the map's P0 to P3), its note
+ * as plain text and whether it is folded go both ways. What a mind map has no place for
+ * (floating topics, relationships, summaries, boundaries, and the labels, other markers,
+ * pictures and links on topics) is left out and counted. */
 
-/** A topic and the topics attached to it, in order. */
+/** A topic and the topics attached to it, in order: its priority marker's number (1 is
+ * the highest), its note, and whether it is folded. */
 export interface Topic {
   id?: string;
   title: string;
   children: Topic[];
+  priority?: number;
+  note?: string;
+  folded?: boolean;
+}
+/** The priority markers a mind map draws: XMind's first four, its P0 to P3. */
+const PRIORITIES = 4;
+/** What a topic keeps of its markers and note, counting what it leaves behind: a central
+ * topic keeps neither. */
+function kept(markers: string[], note: string, other: boolean, left: Left, root: boolean) {
+  const n = markers.map((m) => /^priority-(\d)$/.exec(m)).find((x) => x && Number(x[1]) <= PRIORITIES);
+  const priority = n && !root ? Number(n[1]) : undefined;
+  const dropped = markers.length - (priority ? 1 : 0) > 0 || other || (root && !!note);
+  if (dropped) left.extras++;
+  return { ...(priority ? { priority } : {}), ...(note && !root ? { note } : {}) };
 }
 /** One sheet of an XMind file: its title and its central topic. */
 export interface Sheet {
@@ -47,39 +63,58 @@ export function readXmind(bytes: Uint8Array): { sheets: Sheet[]; left: Left } {
 
 /** XMind 2020 and later: an array of sheets, each with its root topic. */
 function fromJson(content: unknown, left: Left): Sheet[] {
-  const topic = (t: unknown): Topic => {
+  const topic = (t: unknown, root = false): Topic => {
     const r = isRecord(t) ? t : {};
     const kids = isRecord(r.children) ? r.children : {};
     left.floating += list(kids.detached).length;
     left.summaries += list(r.summaries).length;
     left.boundaries += list(r.boundaries).length;
-    const notes = isRecord(r.notes) && Object.keys(r.notes).length > 0;
-    if (notes || list(r.labels).length || list(r.markers).length || r.image || r.href) left.extras++;
-    return { id: text(r.id) || undefined, title: text(r.title), children: list(kids.attached).map(topic) };
+    const notes = isRecord(r.notes) ? r.notes : {};
+    const plain = isRecord(notes.plain) ? text(notes.plain.content).trim() : "";
+    const markers = list(r.markers).map((m) => (isRecord(m) ? text(m.markerId) : ""));
+    const other = list(r.labels).length > 0 || !!r.image || !!r.href || (!plain && Object.keys(notes).length > 0);
+    const children = list(kids.attached).map((c) => topic(c));
+    return {
+      id: text(r.id) || undefined,
+      title: text(r.title),
+      children,
+      ...kept(markers, plain, other, left, root),
+      ...(r.branch === "folded" && children.length && !root ? { folded: true } : {}),
+    };
   };
   return list(content).flatMap((s) => {
     if (!isRecord(s) || !isRecord(s.rootTopic)) return [];
     left.relations += list(s.relationships).length;
-    return [{ title: text(s.title), root: topic(s.rootTopic) }];
+    return [{ title: text(s.title), root: topic(s.rootTopic, true) }];
   });
 }
 
 /** XMind 8: sheets of nested topic elements. */
 function fromXml(root: XmlElement, left: Left): Sheet[] {
-  const topic = (t: XmlElement): Topic => {
+  const topic = (t: XmlElement, root = false): Topic => {
     const groups = child(t, "children")?.children.filter(isElement) ?? [];
     const of = (type: string) => groups.filter((g) => g.name === "topics" && g.attrs.type === type).flatMap((g) => elements(g, "topic"));
     left.floating += of("detached").length;
     left.summaries += elements(child(t, "summaries"), "summary").length;
     left.boundaries += elements(child(t, "boundaries"), "boundary").length;
-    if (["notes", "labels", "marker-refs", "img"].some((n) => child(t, n)) || t.attrs.href) left.extras++;
-    return { id: t.attrs.id || undefined, title: words(child(t, "title")), children: of("attached").map(topic) };
+    const notes = child(t, "notes");
+    const plain = words(child(notes, "plain")).trim();
+    const markers = elements(child(t, "marker-refs"), "marker-ref").map((m) => m.attrs["marker-id"] ?? "");
+    const other = ["labels", "img"].some((n) => child(t, n)) || !!t.attrs.href || (!!notes && !plain);
+    const children = of("attached").map((c) => topic(c));
+    return {
+      id: t.attrs.id || undefined,
+      title: words(child(t, "title")),
+      children,
+      ...kept(markers, plain, other, left, root),
+      ...(t.attrs.branch === "folded" && children.length && !root ? { folded: true } : {}),
+    };
   };
   return elements(root, "sheet").flatMap((s) => {
     const t = child(s, "topic");
     if (!t) return [];
     left.relations += elements(child(s, "relationships"), "relationship").length;
-    return [{ title: words(child(s, "title")), root: topic(t) }];
+    return [{ title: words(child(s, "title")), root: topic(t, true) }];
   });
 }
 
@@ -88,6 +123,9 @@ function fromXml(root: XmlElement, left: Left): Sheet[] {
 /** A point of a mind map as its data holds it. */
 export interface MindNode {
   id: string;
+  priority?: string;
+  note?: string;
+  collapsed?: boolean;
   label: string;
   children?: MindNode[];
 }
@@ -103,7 +141,14 @@ function nodes(topics: Topic[], taken: Set<string>): MindNode[] {
     for (let n = taken.size + 1; !id; n++) if (!taken.has("t" + n)) id = "t" + n;
     taken.add(id);
     const children = nodes(t.children, taken);
-    return children.length ? { id, label: t.title, children } : { id, label: t.title };
+    return {
+      id,
+      label: t.title,
+      ...(t.priority ? { priority: `p${t.priority - 1}` } : {}),
+      ...(t.note ? { note: t.note } : {}),
+      ...(t.folded ? { collapsed: true } : {}),
+      ...(children.length ? { children } : {}),
+    };
   });
 }
 export const mindmapOf = (sheet: Sheet): MindmapData => ({
@@ -176,7 +221,14 @@ export function sheetsOf(work: Work, sceneId: string): Sheet[] {
       typeof n === "string"
         ? { title: n, children: [] }
         : isRecord(n)
-          ? { id: text(n.id) || undefined, title: text(n.label), children: list(n.children).map(topic) }
+          ? {
+              id: text(n.id) || undefined,
+              title: text(n.label),
+              children: list(n.children).map(topic),
+              ...(/^p[0-3]$/.test(text(n.priority)) ? { priority: Number(text(n.priority)[1]) + 1 } : {}),
+              ...(text(n.note).trim() ? { note: text(n.note).trim() } : {}),
+              ...(n.collapsed === true && list(n.children).length ? { folded: true } : {}),
+            }
           : { title: "", children: [] };
     const center = text(d.center);
     return { title: m.label || center, root: { title: center, children: list(d.branches).map(topic) } };
@@ -193,18 +245,23 @@ export function toXmind(sheets: Sheet[]): Uint8Array {
     taken.add(id);
     return id;
   };
-  type Ided = { id: string; title: string; children: Ided[] };
-  const ided = (t: Topic): Ided => ({ id: idOf(t.id), title: t.title, children: t.children.map(ided) });
+  type Ided = Omit<Topic, "id" | "children"> & { id: string; children: Ided[] };
+  const ided = (t: Topic): Ided => ({ ...t, id: idOf(t.id), children: t.children.map(ided) });
   const all = sheets.map((s, i) => ({ id: idOf(), title: s.title || `Sheet ${i + 1}`, root: ided(s.root) }));
   const json = (t: Ided, root = false): Record<string, unknown> => ({
     id: t.id,
     class: "topic",
     title: t.title,
     ...(root ? { structureClass: STRUCTURE } : {}),
+    ...(t.folded ? { branch: "folded" } : {}),
+    ...(t.priority ? { markers: [{ markerId: `priority-${t.priority}` }] } : {}),
+    ...(t.note ? { notes: { plain: { content: t.note } } } : {}),
     ...(t.children.length ? { children: { attached: t.children.map((c) => json(c)) } } : {}),
   });
   const xml = (t: Ided, root = false): string =>
-    `<topic id="${escape(t.id)}"${root ? ` structure-class="${STRUCTURE}"` : ""}><title>${escape(t.title)}</title>` +
+    `<topic id="${escape(t.id)}"${root ? ` structure-class="${STRUCTURE}"` : ""}${t.folded ? ` branch="folded"` : ""}><title>${escape(t.title)}</title>` +
+    (t.priority ? `<marker-refs><marker-ref marker-id="priority-${t.priority}"/></marker-refs>` : "") +
+    (t.note ? `<notes><plain>${escape(t.note)}</plain></notes>` : "") +
     (t.children.length ? `<children><topics type="attached">${t.children.map((c) => xml(c)).join("")}</topics></children>` : "") +
     "</topic>";
   const head = '<?xml version="1.0" encoding="UTF-8" standalone="no"?>';

@@ -9,6 +9,7 @@ import {
   parsePath,
   pathOf,
   setAt as setIn,
+  titleOf,
   type Field,
   type FieldNames,
   type Fields,
@@ -177,6 +178,12 @@ function freshId(list: unknown[], path: string) {
   while (taken.has(prefix + n)) n++;
   return prefix + n;
 }
+/** An item as it goes into another list: ids are told apart within a list, so one whose id
+ * is already there takes a new one. */
+function arriving(item: unknown, list: unknown[], path: string) {
+  const clash = isRecord(item) && list.some((x) => isRecord(x) && x.id === item.id);
+  return clash ? { ...(item as Record<string, unknown>), id: freshId(list, path) } : item;
+}
 /** Where an item stands in its list, by id or place. */
 function placeOf(list: unknown[], item: string | number) {
   const i = typeof item === "number" ? item : list.findIndex((x) => isRecord(x) && x.id === item);
@@ -259,6 +266,94 @@ export function moveItem(work: Work, sceneId: string, id: string, path: string, 
   const moved = list.toSpliced(from, 1).toSpliced(place, 0, list[from]);
   return rewritten(work, sceneId, id, withValue(work, part, path, moved));
 }
+/** Moves an item of a tree out of its list into another list of the same tree, at a place
+ * in that list as it stands: a topic of a mind map dragged to another branch. Not into
+ * the item itself or anything under it. Returns the edit and the item's new path. */
+export function moveItemTo(work: Work, sceneId: string, id: string, path: string, item: string | number, into: string, at: number) {
+  const { part } = partIn(work, sceneId, id);
+  const fields = fieldsOf(work, part);
+  const from = listAt(work, part, path);
+  const to = fieldAt(fields, into);
+  if (to?.type !== "list" || to.item !== from.f.item || from.f.item.type !== "tree") throw Error(`${into} 和 ${path} 不是同一棵树里的列表`);
+  const place = placeOf(from.list, item);
+  const was = from.list[place];
+  const own = `${path}.${isRecord(was) && isItemId(was.id) ? "#" + was.id : place}`;
+  if (into === own || into.startsWith(own + ".")) throw Error("不能移到它自己下面");
+  const taken = withValue(work, part, path, from.list.toSpliced(place, 1));
+  const there = getAt(taken, into);
+  const list = Array.isArray(there) ? there : [];
+  const moved = arriving(was, list, into);
+  const next = setIn(taken, into, list.toSpliced(Math.max(0, Math.min(at, list.length)), 0, moved));
+  if (next === null) throw Error(`数据里没有 ${into}`);
+  const edit = rewritten(work, sceneId, id, next as Record<string, unknown>);
+  return edit && { edit, path: `${into}.${isRecord(moved) && isItemId(moved.id) ? "#" + moved.id : at}` };
+}
+/** The list the items under a part go in, as its schema says: a node of a tree holds them in
+ * its children. */
+export function childrenOf(work: Work, part: Part, path: string) {
+  const f = fieldAt(fieldsOf(work, part), path);
+  return f?.type === "tree" ? `${path}.${f.children ?? "children"}` : undefined;
+}
+/** Where the words of an item are in its data: the field that names it, or the item itself
+ * when it is words alone. */
+export function wordsOf(work: Work, part: Part, path: string) {
+  const at = itemOf(path);
+  const f = at && fieldAt(fieldsOf(work, part), at.list);
+  const title = f?.type === "list" ? titleOf(f) : undefined;
+  return title ? `${path}.${title}` : path;
+}
+/** An outline of words, one item a line, each line under the last line less indented than
+ * it (by tabs or spaces); bullets and numbers that start a line are left off. */
+export function outlineOf(text: string): { words: string; children: ReturnType<typeof outlineOf> }[] {
+  const top: ReturnType<typeof outlineOf> = [];
+  const open: { indent: number; children: ReturnType<typeof outlineOf> }[] = [{ indent: -1, children: top }];
+  for (const line of text.replace(/\r/g, "").split("\n")) {
+    const words = line.trim().replace(/^(?:[-*+•·]|\d+[.)、]|[(（]\d+[)）])\s+/, "").trim();
+    if (!words) continue;
+    const lead = /^[\t \u3000]*/.exec(line)![0];
+    const indent = [...lead].reduce((n, ch) => n + (ch === "\t" ? 4 : ch === "\u3000" ? 2 : 1), 0);
+    while (open.length > 1 && open.at(-1)!.indent >= indent) open.pop();
+    const item = { words, children: [] };
+    open.at(-1)!.children.push(item);
+    open.push({ indent, children: item.children });
+  }
+  return top;
+}
+/** Adds an outline of words as items of a tree's list, at its end, each with the words as
+ * its name and its lines under it as its items: what is pasted under a topic. Null when the
+ * list is not one of a tree's, or the outline is empty. */
+export function pasteOutline(work: Work, sceneId: string, id: string, list: string, text: string): { edit: WorkEdit; count: number } | null {
+  const { part } = partIn(work, sceneId, id);
+  const { f, list: items } = listAt(work, part, list);
+  const title = titleOf(f);
+  if (f.item.type !== "tree" || !title) return null;
+  const children = f.item.children ?? "children";
+  const outline = outlineOf(text);
+  let count = 0;
+  const made = (lines: ReturnType<typeof outlineOf>, into: unknown[], path: string): Record<string, unknown>[] => {
+    const taken = [...into];
+    return lines.map((l) => {
+      const item: Record<string, unknown> = { id: freshId(taken, path), [title]: l.words };
+      taken.push(item);
+      count++;
+      if (l.children.length) item[children] = made(l.children, [], children);
+      return item;
+    });
+  };
+  const added = made(outline, items, list);
+  if (!added.length) return null;
+  const edit = rewritten(work, sceneId, id, withValue(work, part, list, [...items, ...added]));
+  return edit && { edit, count };
+}
+/** The values a new item of a list starts with to show words that are typed over at once:
+ * the field that names it, or the item itself when it is words alone. */
+export function wordsFor(work: Work, part: Part, list: string, words: string): Record<string, unknown> {
+  const f = fieldAt(fieldsOf(work, part), list);
+  if (f?.type !== "list") return {};
+  const title = titleOf(f);
+  if (title && (f.item.type === "record" || f.item.type === "tree")) return { [title]: words };
+  return f.item.type === "text" ? { value: words } : {};
+}
 /** Copies an item next to itself, under a new id. */
 export function duplicateItem(work: Work, sceneId: string, id: string, path: string, item: string | number) {
   const { part } = partIn(work, sceneId, id);
@@ -309,8 +404,9 @@ export function itemOf(path: string): { list: string; item: string | number } | 
   return { list, item: typeof last === "object" ? last.id : last };
 }
 /** The way into a part of a module's data, as a person reads it: each list it passes with
- * the item's place in it (counted from 1), each record by its field. */
-export function trailOf(work: Work, part: Part, path: string): { key: string; label?: FieldNames; place?: number }[] {
+ * the item's place in it (counted from 1), each record by its field. A node of a tree is
+ * also named by its words, which say more than its place among its children. */
+export function trailOf(work: Work, part: Part, path: string): { key: string; label?: FieldNames; place?: number; named?: string }[] {
   const steps = parsePath(path);
   const fields = fieldsOf(work, part);
   const data = drawnData(work, part);
@@ -319,7 +415,7 @@ export function trailOf(work: Work, part: Part, path: string): { key: string; la
     if (typeof step !== "string") return;
     const f = fieldAt(fields, steps.slice(0, i + 1));
     const next = steps[i + 1];
-    const entry: { key: string; label?: FieldNames; place?: number } = { key: step, ...(f?.label ? { label: f.label } : {}) };
+    const entry: { key: string; label?: FieldNames; place?: number; named?: string } = { key: step, ...(f?.label ? { label: f.label } : {}) };
     if (next !== undefined && typeof next !== "string") {
       const list = getAt(data, steps.slice(0, i + 1));
       const at = Array.isArray(list)
@@ -328,6 +424,9 @@ export function trailOf(work: Work, part: Part, path: string): { key: string; la
           : list.findIndex((x) => isRecord(x) && x.id === next.id)
         : -1;
       if (at >= 0) entry.place = at + 1;
+      const title = f?.type === "list" && f.item.type === "tree" ? titleOf(f) : undefined;
+      const words = at >= 0 && title && isRecord((list as unknown[])[at]) ? ((list as Record<string, unknown>[])[at][title] as unknown) : undefined;
+      if (typeof words === "string" && words.trim()) entry.named = words.trim().length > 16 ? words.trim().slice(0, 15) + "…" : words.trim();
     }
     trail.push(entry);
   });
@@ -344,11 +443,12 @@ export function indentItem(work: Work, sceneId: string, id: string, path: string
   if (place < 1) return null;
   const children = parsePath(at.list).at(-1) as string;
   const before = list[place - 1] as Record<string, unknown>;
-  const moved = list[place];
-  const next = list.toSpliced(place, 1).with(place - 1, { ...before, [children]: [...(Array.isArray(before[children]) ? (before[children] as unknown[]) : []), moved] });
+  const under = Array.isArray(before[children]) ? (before[children] as unknown[]) : [];
+  const beforePathOf = `${at.list}.${isRecord(before) && isItemId(before.id) ? "#" + before.id : place - 1}`;
+  const moved = arriving(list[place], under, `${beforePathOf}.${children}`);
+  const next = list.toSpliced(place, 1).with(place - 1, { ...before, [children]: [...under, moved] });
   const edit = rewritten(work, sceneId, id, withValue(work, part, at.list, next));
-  const beforePath = `${at.list}.${isRecord(before) && isItemId(before.id) ? "#" + before.id : place - 1}`;
-  return edit && { edit, path: `${beforePath}.${children}.${isRecord(moved) && isItemId(moved.id) ? "#" + moved.id : 0}` };
+  return edit && { edit, path: `${beforePathOf}.${children}.${isRecord(moved) && isItemId(moved.id) ? "#" + moved.id : 0}` };
 }
 /** Takes an item of a tree out from under its parent, to stand right after it: Shift+Tab in
  * an outline. Null when its parent is the root. */
@@ -363,7 +463,7 @@ export function outdentItem(work: Work, sceneId: string, id: string, path: strin
   if (!Array.isArray(outer) || !Array.isArray(inner)) return null;
   const parentPlace = placeOf(outer, parentAt.item);
   const place = placeOf(inner, at.item);
-  const moved = inner[place];
+  const moved = arriving(inner[place], outer, parentAt.list);
   const children = parsePath(at.list).at(-1) as string;
   const parent = { ...(outer[parentPlace] as Record<string, unknown>), [children]: inner.toSpliced(place, 1) };
   const next = outer.with(parentPlace, parent).toSpliced(parentPlace + 1, 0, moved);

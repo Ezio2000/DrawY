@@ -155,8 +155,9 @@ for (const n of nodes) {
   node += `<text x="${b.cx}" y="${ty}" font-size="${n.size}" font-weight="600" fill="${solid ? paper : ink}"${api.text(n.path + ".label")}>${esc(n.label)}</text>`;
   if (n.note)
     node += `<text x="${b.cx}" y="${b.cy + n.size * 0.75}" font-size="${n.size * 0.8}" fill="${solid ? paper : muted}"${solid ? ' fill-opacity=".85"' : ""}${api.text(n.path + ".note")}>${esc(n.note)}</text>`;
-  // Every node but the root is an item of its parent's children, in order across.
-  shapes += n.depth ? `<g${api.part(n.path, { reorder: across ? "y" : "x" })}>${node}</g>` : node;
+  // Every node but the root is an item of its parent's children, in order across; the root is a
+  // part of its own, to add children to.
+  shapes += `<g${n.depth ? api.part(n.path, { reorder: across ? "y" : "x" }) : api.part(n.path)}>${node}</g>`;
   // A new child goes after a node's last child, or is its first.
   const last = n.children.at(-1);
   const lb = last && box(last);

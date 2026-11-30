@@ -1,19 +1,26 @@
 import { useEffect, useRef, useState } from "react";
-import type { Canvas, CanvasTool, Pointed } from "../../../../modules/canvas/index.ts";
-import type { Bounds, Point, Work, WorkEdit } from "../../../../modules/contracts/index.ts";
+import type { Canvas, CanvasTool } from "../../../../modules/canvas/index.ts";
+import { drawingOf, getAt, type Bounds, type Point, type Work, type WorkEdit } from "../../../../modules/contracts/index.ts";
 import {
+  applied,
   carried,
+  childrenOf,
+  composed,
   duplicateItem,
   following,
-  indentItem,
   insertItem,
   isClip,
+  itemOf,
   labelOf,
   listOf,
   moveItem,
+  moveItemTo,
   outdentItem,
+  pasteOutline,
   retarget as retargetItem,
   setAt,
+  wordsFor,
+  wordsOf,
   type Alignment,
   type Clip,
   type Look,
@@ -26,6 +33,7 @@ import { incoming } from "../interchange.ts";
 import { useSelect, useStore } from "../session/store.ts";
 import type { WorkSession } from "../session/work.ts";
 import { useT } from "../i18n.tsx";
+import type { Retyped } from "../Editor.tsx";
 
 /* Editing by hand with a mouse and a keyboard: the tools in the tray beside the canvas, the
  * menu on a right click, the system clipboard and the shortcuts. The session's operations
@@ -68,6 +76,26 @@ let brush: Look | null = null;
 
 const typing = (target: EventTarget | null) =>
   !!(target as Element | null)?.closest?.("input,textarea,select,[contenteditable]");
+/** Keys typed after a key made a new item and before the field to type into it is there:
+ * kept for that field, so they neither go nowhere nor pick up the tools their letters name.
+ * It stops keeping them once the field takes them, or after a while if none comes. */
+const ahead = {
+  keys: "",
+  until: 0,
+  get open() {
+    return Date.now() < this.until;
+  },
+  start() {
+    this.keys = "";
+    this.until = Date.now() + 1500;
+  },
+  take() {
+    const keys = this.keys;
+    this.keys = "";
+    this.until = 0;
+    return keys;
+  },
+};
 
 export function useEditing({
   session,
@@ -90,7 +118,7 @@ export function useEditing({
   /** Asks for a material from the library, of one kind. */
   pick: (kind: "picture" | "drawing", chosen: (m: Material) => void) => void;
   /** Starts changing words where they are drawn. */
-  retype: (p: Extract<Pointed, { kind: "text" }>) => void;
+  retype: (p: Retyped) => void;
   /** Shows the shortcuts and gestures. */
   help: () => void;
 }) {
@@ -113,34 +141,59 @@ export function useEditing({
       setBringing(false);
     }
   }, [editing]);
-  /** Changes the words of an item where they are drawn, once it is: a new item is typed
-   * into at once, selected as the part it is. */
-  const typeInto = (moduleId: string, path: string) => {
-    let tries = 0;
-    const look = () => {
-      const c = canvasRef.current;
-      const words = c?.wordsAt(moduleId, path);
-      if (c && words) {
-        c.selectPart({ moduleId, path });
-        retype(words);
-      } else if (tries++ < 120) requestAnimationFrame(look);
-    };
-    requestAnimationFrame(look);
+  /** Types into a new item at once, selected as the part it is: the field opens straight
+   * away, where the part pressed on is until the new item is drawn, so nothing typed waits
+   * for the edit to be saved. Its words start as `words`, selected to be typed over. */
+  const typeInto = (moduleId: string, path: string, words: string, near?: string) => {
+    const c = canvasRef.current;
+    const w = session.get().shown;
+    const m = w?.scenes[sceneId]?.modules.find((x) => x.id === moduleId);
+    if (!c || !w || !m) return;
+    const at = wordsOf(w, m, path);
+    c.selectPart({ moduleId, path });
+    ahead.start();
+    retype({
+      kind: "text",
+      moduleId,
+      path: at,
+      text: words,
+      place: () => (c.wordsAt(moduleId, at) ?? (near ? c.wordsAt(moduleId, near) : undefined) ?? c.wordsIn(moduleId))!.place(),
+      typed: () => ahead.take(),
+    });
+  };
+  /** Inserts a new item into a list of a module, showing words to type over, and types into
+   * it; `near` is the part the key or press came from. `open` is a toggle turned off with it,
+   * as a folded topic opens to show the topic added under it. */
+  const insertTyped = (moduleId: string, list: string, index: number, values: Record<string, unknown> = {}, near?: string, open?: string) => {
+    let path = "";
+    const words = t.edit.newText;
+    void base.edit((w, s) => {
+      const opened = open ? setAt(w, s, moduleId, open, false) : null;
+      const w2 = opened ? applied(w, opened) : w;
+      const m = w2.scenes[s]?.modules.find((x) => x.id === moduleId);
+      const r = insertItem(w2, s, moduleId, list, index, { ...(m ? wordsFor(w2, m, list, words) : {}), ...values });
+      path = r.path;
+      return opened ? (composed(opened, r.edit) as WorkEdit) : r.edit;
+    });
+    // The edit is drawn as soon as it is made, before it is saved.
+    if (path) typeInto(moduleId, path, words, near);
   };
   /** What is done to the items of a drawing's lists on the canvas: each one hand edit. */
   const items = {
     insert({ moduleId, list, index }: { moduleId: string; list: string; index: number }) {
+      insertTyped(moduleId, list, index);
+    },
+    reorder({ moduleId, list, item, to, into }: { moduleId: string; list: string; item: string | number; to: number; into?: string }) {
+      if (!into || into === list) return void base.edit((w, s) => moveItem(w, s, moduleId, list, item, to));
+      // A topic taken to another branch stays selected where it went.
       let path = "";
       void base
         .edit((w, s) => {
-          const r = insertItem(w, s, moduleId, list, index);
-          path = r.path;
-          return r.edit;
+          const r = moveItemTo(w, s, moduleId, list, item, into, to);
+          path = r?.path ?? "";
+          return r?.edit ?? null;
         })
-        .then((done) => done && typeInto(moduleId, path));
-    },
-    reorder({ moduleId, list, item, to }: { moduleId: string; list: string; item: string | number; to: number }) {
-      void base.edit((w, s) => moveItem(w, s, moduleId, list, item, to));
+        .then((done) => done && path && canvasRef.current?.selectPart({ moduleId, path }));
     },
     retarget({ moduleId, path, to }: { moduleId: string; path: string; to: string }) {
       void base.edit((w, s) => retargetItem(w, s, moduleId, path, to));
@@ -152,20 +205,16 @@ export function useEditing({
       else void base.edit((w, s) => setAt(w, s, moduleId, path, value));
     },
     create({ moduleId, list, index, values }: { moduleId: string; list: string; index: number; values: Record<string, unknown> }) {
-      let path = "";
-      void base
-        .edit((w, s) => {
-          const r = insertItem(w, s, moduleId, list, index, values);
-          path = r.path;
-          return r.edit;
-        })
-        .then((done) => done && typeInto(moduleId, path));
+      insertTyped(moduleId, list, index, values);
     },
   };
-  /** What the keyboard does to the part selected inside a module, if it does anything:
-   * Enter makes the next item as its list says, Tab the one its list makes with Tab (in a
-   * tree, Tab and Shift+Tab move it in and out), Alt with the arrows moves it, Delete takes
-   * it out with what referred to it, Cmd+D copies it and F2 changes its words. */
+  /** What the keyboard does to the part selected inside a module, if it does anything, as
+   * in outliners and mind maps: Enter makes the next item as its list says (Shift+Enter the
+   * one before), Tab an item under it (a node of a tree, the centre of a mind map), or else
+   * the one its list makes with Tab; Shift+Tab takes a node of a tree out a level. The arrows
+   * go to the nearest part that way, Alt with them moves it among its list, Delete takes it
+   * out with what referred to it, Cmd+D copies it and F2 changes its words. A part that is
+   * no item of a list (a mind map's centre) is never taken out or copied. */
   const partKey = (e: KeyboardEvent): boolean => {
     const c = canvasRef.current;
     const part = c?.selectedPart;
@@ -173,17 +222,8 @@ export function useEditing({
     const m = part && w?.scenes[sceneId]?.modules.find((x) => x.id === part.moduleId);
     if (!c || !part || !w || !m) return false;
     const at = listOf(w, m, part.path);
+    const under = childrenOf(w, m, part.path) ?? c.editMap(m.id)?.parts.find((p) => p.path === part.path)?.children;
     const mod = e.metaKey || e.ctrlKey;
-    const insertWith = (index: number, values: Record<string, unknown>) => {
-      let path = "";
-      void base
-        .edit((w2, s) => {
-          const r = insertItem(w2, s, m.id, at!.list, index, values);
-          path = r.path;
-          return r.edit;
-        })
-        .then((done) => done && typeInto(m.id, path));
-    };
     const moveTo = (make: (w2: Work, s: string) => { edit: WorkEdit; path: string } | null) => {
       let path = "";
       void base
@@ -195,22 +235,43 @@ export function useEditing({
         })
         .then((done) => done && path && c.selectPart({ moduleId: m.id, path }));
     };
+    // The toggle of the part itself (a topic's folding), on when the value is.
+    const own = c.editMap(m.id)?.toggles.find((g) => itemOf(g.path) === undefined && g.path.startsWith(part.path + ".") && !g.path.slice(part.path.length + 1).includes("."));
+    const shut = own && getAt({ ...(drawingOf(w, m.drawingId)?.defaults ?? {}), ...m.data }, own.path) ? own.path : undefined;
+    if (own && mod && e.code === "Slash") {
+      c.toggle(m.id, own.path);
+      return true;
+    }
+    const childCount = () => {
+      const list = under && getAt({ ...(drawingOf(w, m.drawingId)?.defaults ?? {}), ...m.data }, under);
+      return Array.isArray(list) ? list.length : 0;
+    };
     if (e.key === "F2") {
       const words = c.wordsAt(m.id, part.path);
       if (words) retype(words);
       return !!words;
     }
-    if (!at) return false;
-    if (e.key === "Enter" && !mod && !e.shiftKey) {
-      insertWith(at.place + 1, following(at.value, at.field.next?.enter));
+    const way = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" } as const;
+    if (e.key in way && !mod && !e.altKey && !e.shiftKey) {
+      const next = c.partToward(m.id, part.path, way[e.key as keyof typeof way]);
+      if (next) c.selectPart(next);
       return true;
     }
-    if (e.key === "Tab" && !mod) {
-      if (at.field.item.type === "tree") moveTo((w2, s) => (e.shiftKey ? outdentItem : indentItem)(w2, s, m.id, part.path));
-      else if (at.field.next?.tab) insertWith(e.shiftKey ? at.place : at.place + 1, following(at.value, at.field.next.tab));
+    if (e.key === "Enter" && !mod) {
+      if (at) insertTyped(m.id, at.list, e.shiftKey ? at.place : at.place + 1, following(at.value, at.field.next?.enter), part.path);
+      else if (under) insertTyped(m.id, under, childCount(), {}, part.path, shut);
       else return false;
       return true;
     }
+    if (e.key === "Tab" && !mod) {
+      if (e.shiftKey && at?.field.item.type === "tree") moveTo((w2, s) => outdentItem(w2, s, m.id, part.path));
+      else if (!e.shiftKey && under) insertTyped(m.id, under, childCount(), {}, part.path, shut);
+      else if (at?.field.next?.tab) insertTyped(m.id, at.list, e.shiftKey ? at.place : at.place + 1, following(at.value, at.field.next.tab), part.path);
+      else return false;
+      return true;
+    }
+    // A part that is no item stays: the key does nothing to it, nor to its module.
+    if (!at) return e.key === "Delete" || e.key === "Backspace" || (mod && e.code === "KeyD");
     if (e.altKey && !mod && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
       const to = at.place + (e.key === "ArrowUp" ? -1 : 1);
       void base.edit((w2, s) => moveItem(w2, s, m.id, at.list, at.item, to));
@@ -226,6 +287,28 @@ export function useEditing({
       return true;
     }
     return false;
+  };
+  /** Words pasted with a topic of a tree selected (or a part holding items, such as a mind
+   * map's centre): its lines become topics under it, nested as they are indented, opening
+   * it if it was folded. False when nothing selected takes them. */
+  const pasteUnder = (text: string): boolean => {
+    const c = canvasRef.current;
+    const part = c?.selectedPart;
+    const w = session.get().shown;
+    const m = part && w?.scenes[sceneId]?.modules.find((x) => x.id === part.moduleId);
+    if (!c || !part || !w || !m) return false;
+    const under = childrenOf(w, m, part.path) ?? c.editMap(m.id)?.parts.find((p) => p.path === part.path)?.children;
+    const toggle = c.editMap(m.id)?.toggles.find((g) => g.path.startsWith(part.path + ".") && !g.path.slice(part.path.length + 1).includes("."));
+    if (!under) return false;
+    void base.edit((w2, s) => {
+      const now = w2.scenes[s]?.modules.find((x) => x.id === m.id);
+      const shut = toggle && now && getAt({ ...(drawingOf(w2, now.drawingId)?.defaults ?? {}), ...now.data }, toggle.path);
+      const opened = shut ? setAt(w2, s, m.id, toggle.path, false) : null;
+      const r = pasteOutline(opened ? applied(w2, opened) : w2, s, m.id, under, text);
+      if (!r) return null;
+      return opened ? (composed(opened, r.edit) as WorkEdit) : r.edit;
+    });
+    return true;
   };
   /** Changes a new module's words where they are drawn, once it is. */
   const retypeNew = (made: Promise<string | undefined>) =>
@@ -371,8 +454,8 @@ export function useEditing({
 
   // Copy, cut and paste go through the system clipboard: parts copied in one tab or work
   // paste into another, pictures paste as pictures and words as words.
-  const latest = useRef({ ops, editing, locked, selected, links });
-  latest.current = { ops, editing, locked, selected, links };
+  const latest = useRef({ ops, editing, locked, selected, links, pasteUnder });
+  latest.current = { ops, editing, locked, selected, links, pasteUnder };
   useEffect(() => {
     const active = (e: Event) =>
       latest.current.editing && !latest.current.locked && !typing(e.target);
@@ -413,6 +496,8 @@ export function useEditing({
       // Mermaid source and Excalidraw's elements come in as what they draw.
       const what = text && incoming(text);
       if (what) return latest.current.ops.bringIn(what);
+      // Lines pasted on a selected topic become topics under it.
+      if (text && latest.current.pasteUnder(text)) return;
       if (text) return latest.current.ops.words(text.slice(0, 2000));
       if (mine) latest.current.ops.paste(mine);
     };
@@ -437,6 +522,12 @@ export function useEditing({
     if (!editing) return;
     const key = (e: KeyboardEvent) => {
       if (typing(e.target) || e.defaultPrevented) return;
+      // Words typed for a new item before its field is there are kept for it.
+      if (ahead.open && e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        ahead.keys += e.key;
+        e.preventDefault();
+        return;
+      }
       const mod = e.metaKey || e.ctrlKey;
       const plain = !mod && !e.altKey && !e.shiftKey;
       const ids = selected;

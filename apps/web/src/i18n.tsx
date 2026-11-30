@@ -512,7 +512,7 @@ const zh = {
     bring: {
       title: "导入",
       heading: "导入 Mermaid、Excalidraw 或 XMind",
-      hint: "粘贴 Mermaid 代码或 Excalidraw 内容，也可以打开 .excalidraw / .mmd / .xmind 文件。XMind 的每张画布会变成一张可以逐条改的思维导图。流程图会变成可以单独拖动、改字的方框和连线，时序图会变成可以逐条改的参与者和消息（用到它画不了的写法时整幅放入），其他 Mermaid 图整幅放入、代码随时可改；Excalidraw 的形状保留手绘的样子。",
+      hint: "粘贴 Mermaid 代码或 Excalidraw 内容，也可以打开 .excalidraw / .mmd / .xmind 文件。XMind 的每张画布会变成一张可以逐条改的思维导图，优先级、备注和折叠都带过来。流程图会变成可以单独拖动、改字的方框和连线，时序图会变成可以逐条改的参与者和消息（用到它画不了的写法时整幅放入），其他 Mermaid 图整幅放入、代码随时可改；Excalidraw 的形状保留手绘的样子。",
       placeholder: "flowchart LR\n  A[想法] --> B{可行吗?}\n  B -->|是| C[动手画]\n  B -->|否| A",
       open: "打开文件…",
       submit: "导入",
@@ -533,7 +533,7 @@ const zh = {
             ]
               .filter(Boolean)
               .join("、")}在思维导图里没有对应的画法，没有导入`,
-          extras && `${extras} 个主题上的备注、标签、图标、图片或链接没有带过来`,
+          extras && `${extras} 个主题上的标签、优先级以外的图标、图片或链接没有带过来`,
         ]
           .filter(Boolean)
           .join("；")}`,
@@ -583,8 +583,9 @@ const zh = {
         "粘贴或拖入 Mermaid 代码、Excalidraw 内容或 .excalidraw / .xmind 文件即可导入；导出菜单里可以存成 Excalidraw 或 XMind 文件，或复制 Mermaid 代码。",
         "右键打开菜单；按住空格或用中键拖动来平移，按住 ⌘/Ctrl 滚动来缩放。",
         "面板里 X、Y、宽、高前面的字母可以左右拖动来调整数值。",
+        "点一下选中整张图，再点其中一项（比如思维导图的一个主题）就选中这一项；思维导图和树里的一项可以拖到别的分支下。加的内容多了，图会自己变大。",
       ],
-      groups: { tools: "工具", selection: "选中的部分", arrange: "排列", view: "视图" },
+      groups: { tools: "工具", selection: "选中的部分", items: "图里的一项（思维导图、时序图等）", arrange: "排列", view: "视图" },
       list: {
         tools: [
           ["V", "选择"],
@@ -609,6 +610,17 @@ const zh = {
           ["Mod+Z", "撤销"],
           ["Mod+S", "保存为新版本"],
         ],
+        items: [
+          ["Enter", "在后面加一项并直接打字（Shift 加在前面）"],
+          ["Tab", "在它下面加一个子项（打字时按也行）"],
+          ["Shift+Tab", "把树里的一项提升一级"],
+          ["←↑→↓", "选旁边的一项"],
+          ["Alt+↑ / ↓", "在同级里上移 / 下移"],
+          ["Delete", "删除这一项"],
+          ["F2", "修改这一项的文字"],
+          ["Mod+/", "折叠或展开思维导图的主题"],
+          ["Mod+V", "把粘贴的几行字加成它下面的主题（按缩进分层）"],
+        ],
         arrange: [
           ["←↑→↓", "微调位置（Shift 移十倍）"],
           ["Mod+G", "编组（加 Shift 取消编组）"],
@@ -624,7 +636,7 @@ const zh = {
           ["Shift+2", "看选中的部分"],
           ["?", "打开这张表"],
         ],
-      } as Record<"tools" | "selection" | "arrange" | "view", [string, string][]>,
+      } as Record<"tools" | "selection" | "items" | "arrange" | "view", [string, string][]>,
     },
     newText: "输入文字",
     look: "作品外观",
@@ -2046,7 +2058,7 @@ const en: Words = {
     bring: {
       title: "Import",
       heading: "Import Mermaid, Excalidraw or XMind",
-      hint: "Paste Mermaid code or Excalidraw content, or open a .excalidraw / .mmd / .xmind file. Each XMind sheet becomes a mind map you can edit point by point. Flowcharts become editable boxes and links, sequence diagrams become editable participants and messages (or import whole if they use unsupported syntax), other Mermaid diagrams import whole with editable code, and Excalidraw shapes keep their hand-drawn look.",
+      hint: "Paste Mermaid code or Excalidraw content, or open a .excalidraw / .mmd / .xmind file. Each XMind sheet becomes a mind map you can edit point by point, with its priorities, notes and folds. Flowcharts become editable boxes and links, sequence diagrams become editable participants and messages (or import whole if they use unsupported syntax), other Mermaid diagrams import whole with editable code, and Excalidraw shapes keep their hand-drawn look.",
       placeholder: "flowchart LR\n  A[Idea] --> B{Will it work?}\n  B -->|Yes| C[Draw it]\n  B -->|No| A",
       open: "Open a file…",
       submit: "Import",
@@ -2071,7 +2083,7 @@ const en: Words = {
               .filter(Boolean)
               .join(", ")}, so they were left out`,
           extras &&
-            `Notes, labels, markers, pictures or links on ${extras} ${extras === 1 ? "topic were" : "topics were"} left behind`,
+            `Labels, markers other than priority, pictures or links on ${extras} ${extras === 1 ? "topic were" : "topics were"} left behind`,
         ]
           .filter(Boolean)
           .join(". ")}`,
@@ -2121,8 +2133,9 @@ const en: Words = {
         "Paste or drop Mermaid code, Excalidraw content or a .excalidraw or .xmind file to bring it in; the export menu saves an Excalidraw or XMind file or copies Mermaid code.",
         "Right-click for a menu; hold Space or drag with the middle button to pan, and scroll with ⌘/Ctrl to zoom.",
         "In the panel, drag the letters before X, Y, W and H sideways to change them.",
+        "Click a diagram to select it, then click one of its items (a topic of a mind map, say) to select that; an item of a mind map or tree can be dragged under another branch. A diagram grows as you add to it.",
       ],
-      groups: { tools: "Tools", selection: "Selection", arrange: "Arrange", view: "View" },
+      groups: { tools: "Tools", selection: "Selection", items: "Inside a diagram (mind maps, sequences…)", arrange: "Arrange", view: "View" },
       list: {
         tools: [
           ["V", "Select"],
@@ -2146,6 +2159,17 @@ const en: Words = {
           ["R", "Reverse the selected links"],
           ["Mod+Z", "Undo"],
           ["Mod+S", "Save as a new version"],
+        ],
+        items: [
+          ["Enter", "Add an item after it and type (Shift: before it)"],
+          ["Tab", "Add an item under it (also while typing)"],
+          ["Shift+Tab", "Move a tree item up a level"],
+          ["←↑→↓", "Select the item that way"],
+          ["Alt+↑ / ↓", "Move it up / down among its siblings"],
+          ["Delete", "Delete the item"],
+          ["F2", "Retype the item"],
+          ["Mod+/", "Fold or open a mind map topic"],
+          ["Mod+V", "Paste lines as topics under it (nested by indent)"],
         ],
         arrange: [
           ["←↑→↓", "Nudge (Shift: ten times as far)"],

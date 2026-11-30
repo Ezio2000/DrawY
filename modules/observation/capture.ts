@@ -28,6 +28,9 @@ export interface TextReport {
   /** Words a module's data holds that its drawing draws without marking them as that data,
    * so a person cannot retype them where they are drawn. */
   unmarked: { moduleId: string; path: string; text: string }[];
+  /** Modules drawn smaller than their drawings say they need to show their data without
+   * crowding it, with that size. */
+  crowded: { moduleId: string; needs: { width: number; height: number } }[];
 }
 export interface Shot {
   camera: { x: number; y: number; scale: number };
@@ -57,7 +60,7 @@ export interface Shot {
 /** Runs in the page, so its helpers live inside it: reads every part's text. A size is the
  * font's own, scaled as the camera and any viewBox or transform above it scale it. */
 export function readText(limit: number): TextReport {
-  const report: TextReport = { small: [], clipped: [], unmarked: [] };
+  const report: TextReport = { small: [], clipped: [], unmarked: [], crowded: [] };
   const seen = new Set<string>();
   const least = new Map<string, { moduleId: string; text: string; px: number }>();
   const view = { right: innerWidth, bottom: innerHeight };
@@ -120,6 +123,7 @@ export function readText(limit: number): TextReport {
   for (const host of document.querySelectorAll<HTMLElement>("[data-module-id]"))
     for (const { path, text } of window.drawyView.unmarked(host.dataset.moduleId!))
       if (report.unmarked.length < 12) report.unmarked.push({ moduleId: host.dataset.moduleId!, path, text: text.slice(0, 30) });
+  report.crowded = window.drawyView.crowded().map(({ moduleId, needs }) => ({ moduleId, needs }));
   return report;
 }
 async function ready(page: Page) {

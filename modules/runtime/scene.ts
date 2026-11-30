@@ -563,6 +563,12 @@ export class SceneRenderer {
     if (!view?.data || !fields || !view.host.shadowRoot) return [];
     return unmarkedTexts(view.host.shadowRoot, fields, view.data);
   }
+  /** The size a module's drawing said it needs to show its data without crowding it, as
+   * last drawn. */
+  needs(id: string) {
+    const needs = this.views.get("module:" + id)?.declared?.needs;
+    return needs ? { ...needs } : undefined;
+  }
   private drawModule(m: Instance) {
     return this.draw(m.id, m.drawingId, m.bounds, m.data, "module");
   }
