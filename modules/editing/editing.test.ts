@@ -34,6 +34,7 @@ import {
   rename,
   renameScene,
   replace,
+  grown,
   resized,
   restack,
   restyle,
@@ -504,6 +505,12 @@ describe("hand edits reach what the author writes", () => {
     const [a, b, c] = ["heading", "level-0", "level-1"].map((id) => module(spread, id).bounds);
     expect(b.y - (a.y + a.height)).toBeCloseTo(c.y - (b.y + b.height));
     const box = { x: 0, y: 0, width: 100, height: 50 };
+    // Grown, a box keeps its middle, unless that reaches over a box clear of it.
+    expect(grown(box, 140, 70, [])).toEqual({ x: -20, y: -10, width: 140, height: 70 });
+    expect(grown(box, 140, 70, [{ x: 0, y: -40, width: 100, height: 35 }])).toEqual({ x: -20, y: 0, width: 140, height: 70 });
+    expect(grown(box, 140, 70, [{ x: 0, y: 55, width: 100, height: 35 }, { x: 105, y: 0, width: 50, height: 50 }])).toEqual({ x: -40, y: -20, width: 140, height: 70 });
+    // What it already overlapped does not hold it back.
+    expect(grown(box, 140, 70, [{ x: 90, y: 0, width: 50, height: 50 }])).toEqual({ x: -20, y: -10, width: 140, height: 70 });
     expect(resized(box, "se", 20, 10)).toEqual({ x: 0, y: 0, width: 120, height: 60 });
     expect(resized(box, "nw", 20, 10)).toEqual({ x: 20, y: 10, width: 80, height: 40 });
     expect(resized(box, "e", 100, 0, { keep: true })).toEqual({ x: 0, y: -25, width: 200, height: 100 });
@@ -926,6 +933,12 @@ describe("hand edits as a drawing app has them", () => {
     const there = apply(work, dropped.edit);
     expect(module(there, dropped.id).bounds).toMatchObject({ x: 0, y: 1300 });
     expect(scene(there).links.at(-1)!.to).toMatchObject({ at: "top" });
+    // What a module lists is its content, not its look: a new one starts without it.
+    const listing = row();
+    listing.materials.label = { ...label, params: { ...label.params, points: { type: "list", item: { type: "text" } } } } as MaterialUse;
+    module(listing, "a").data.points = ["one", "two"];
+    const bare = extend(listing, "root", { moduleId: "a", side: "bottom" }, { gap: 60, words: "新" }, { drawingId: "connector", data: {} });
+    expect(module(apply(listing, bare.edit), bare.id).data).toMatchObject({ text: "新", points: [] });
   });
 
   it("links without naming sides, copies a step each way, and adds a drawing to a box drawn for it", () => {

@@ -1,5 +1,5 @@
 import type { Bounds, Drawing, Instance, LinkEnd, Point, Scene, Side, Work, WorkEdit } from "../contracts/index.ts";
-import { endLink, endModule, isFree, ridesOn } from "../contracts/index.ts";
+import { drawingOf, endLink, endModule, isFree, ridesOn } from "../contracts/index.ts";
 import { facing } from "../contracts/geometry.ts";
 import { fieldsOf } from "./fields.ts";
 import { newModule } from "./parts.ts";
@@ -127,7 +127,8 @@ const overlaps = (a: Bounds, b: Bounds, margin: number) =>
   a.y < b.y + b.height + margin &&
   b.y < a.y + a.height + margin;
 /** Grows a figure from one of its modules: a new module like it (the same drawing, size and
- * look, its main words replaced by `words` and its other words left behind), joined to it by
+ * look, its main words replaced by `words`, its other words and the items of its lists left
+ * behind, so a mind map grown from another starts with no branches), joined to it by
  * a link from the side named. Given a point, the new module is centred there; otherwise it
  * goes a `gap` beyond that side, and where something already stands there, as far along the
  * side as it takes to find room, so a second branch lands beside the first. The link is
@@ -146,6 +147,8 @@ export function extend(
   const texts = fieldsOf(work, source).filter((f) => f.type === "text" && f.set);
   const data = structuredClone(source.data);
   texts.forEach((f, i) => (i ? delete data[f.key] : (data[f.key] = to.words)));
+  for (const [key, p] of Object.entries(drawingOf(work, source.drawingId)?.params ?? {}))
+    if (p.type === "list" && Array.isArray(data[key])) data[key] = (data[key] as unknown[]).slice(0, p.min ?? 0);
   const { width, height } = source.bounds;
   let bounds: Bounds;
   if (to.at) bounds = { x: to.at.x - width / 2, y: to.at.y - height / 2, width, height };

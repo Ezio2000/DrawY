@@ -1598,3 +1598,100 @@ it("folds a mind map topic by its mark or Mod+/, opens it to add under it, takes
   await expect.poll(async () => (await branches())[1].children![0].priority, { timeout: 10_000 }).toBe("p0");
   await expect.poll(() => drawn("P0")).toBe(true);
 });
+
+it("adds under a topic deep in a mind map without covering its words, grows clear of what is above, marks only the folds wanted, and grows a new empty map from its side, undone back into view", async () => {
+  const w = await api("/works", "POST", { title: "Group buy" });
+  await api(`/works/${w.id}/edits`, "POST", {
+    baseRevision: w.revision,
+    edit: {
+      materials: ["mindmap", "node"],
+      modules: [
+        { id: "line", drawingId: "node", bounds: [0, 0, 760, 100], data: { title: "Timeline" } },
+        {
+          id: "map",
+          drawingId: "mindmap",
+          bounds: [0, 120, 760, 300],
+          data: {
+            center: "Group buy",
+            branches: [
+              { id: "join", label: "Join", children: [{ id: "c3", label: "Full group", children: [{ id: "pre", label: "Pre: two paid" }, { id: "act", label: "Act: pay again" }, { id: "exp", label: "Exp: refused" }] }] },
+              { id: "pay", label: "Pay", children: [{ id: "c2", label: "Pay fails" }] },
+            ],
+          },
+        },
+      ],
+    },
+  });
+  type Topic = { id: string; label: string; children?: Topic[] };
+  const map = async () => (await rootOf(w.id)).modules.find((m: { id: string }) => m.id === "map") as { bounds: { x: number; y: number; width: number; height: number }; data: { branches: Topic[] } };
+  const marks = () => page.evaluate(() => [...document.querySelectorAll<HTMLElement>("[data-edit-toggle]")].filter((m) => m.style.display !== "none").length);
+  const rectOfWords = (text: string) =>
+    page.evaluate((text) => {
+      for (const host of document.querySelectorAll("[data-module-id]")) {
+        const el = [...host.shadowRoot!.querySelectorAll("text")].find((e) => e.textContent?.trim() === text);
+        if (el) return el.getBoundingClientRect().toJSON() as DOMRect;
+      }
+      throw Error("no words " + text);
+    }, text);
+  await page.goto(base + "/a/" + w.id);
+  await page.waitForFunction(() => [...document.querySelectorAll("*")].some((e) => e.shadowRoot?.textContent?.includes("Full group")));
+  await settled();
+  await page.getByRole("button", { name: "Edit by hand", exact: true }).click();
+  await settled();
+  // The map selected, no topic folded: no fold marks over its lines. A topic chosen shows its own.
+  const full = await wordsAt("Full group");
+  await page.mouse.click(full.cx, full.cy);
+  await settled();
+  await page.mouse.move(full.cx, full.cy + 200);
+  await settled();
+  expect(await marks()).toBe(0);
+  await page.mouse.click(full.cx, full.cy);
+  await settled();
+  expect(await marks()).toBe(1);
+  // A point under a point: the words are typed from where they start, clear of their parent's.
+  const act = await wordsAt("Act: pay again");
+  await page.mouse.click(act.cx, act.cy);
+  await settled();
+  await page.keyboard.press("Tab");
+  await page.waitForFunction(() => document.activeElement instanceof HTMLTextAreaElement);
+  await settled();
+  const box = await page.evaluate(() => document.activeElement!.getBoundingClientRect().toJSON() as DOMRect);
+  const parent = await rectOfWords("Act: pay again");
+  expect(box.x).toBeGreaterThanOrEqual(parent.right);
+  await page.keyboard.type("Edge");
+  await page.keyboard.press("Enter");
+  for (let n = 2; n <= 8; n++) {
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Edge " + n);
+    await page.keyboard.press("Enter");
+  }
+  await expect.poll(async () => (await map()).data.branches[0].children![0].children![1].children?.length, { timeout: 20_000 }).toBe(8);
+  // Grown taller, the map keeps clear of the module above it.
+  await expect.poll(async () => (await map()).bounds.height, { timeout: 10_000 }).toBeGreaterThan(300);
+  expect((await map()).bounds.y).toBeGreaterThanOrEqual(100);
+  await settled();
+  // The plus on the map's side grows a new map beside it, with its own words and no branches.
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await settled();
+  const centre = await wordsAt("Group buy");
+  await page.mouse.click(centre.cx, centre.cy);
+  await settled();
+  const area = (await page.locator('[data-module-id="map"]').boundingBox())!;
+  await page.mouse.move(area.x + area.width - 6, area.y + area.height / 2);
+  const plus = (await page.locator('[data-connect="right"]').boundingBox())!;
+  await page.mouse.click(plus.x + plus.width / 2, plus.y + plus.height / 2);
+  await expect.poll(async () => (await rootOf(w.id)).modules.length, { timeout: 10_000 }).toBe(3);
+  const grownMap = (await rootOf(w.id)).modules.find((m: { id: string; drawingId: string }) => m.drawingId === "mindmap" && m.id !== "map");
+  expect(grownMap.data.branches).toEqual([]);
+  await page.keyboard.press("Escape");
+  await settled();
+  // Undone, the map it grew from is in view again.
+  await page.keyboard.press("Meta+z");
+  await expect.poll(async () => (await rootOf(w.id)).modules.length, { timeout: 10_000 }).toBe(2);
+  await settled();
+  const canvas = (await page.locator("[data-canvas]").boundingBox())!;
+  const back = await wordsAt("Group buy");
+  expect(back.cx).toBeGreaterThan(canvas.x);
+  expect(back.cx).toBeLessThan(canvas.x + canvas.width);
+});
