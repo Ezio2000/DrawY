@@ -521,6 +521,10 @@ export class SceneRenderer {
             ...(defs.length ? [shared] : []),
             result,
           );
+          // Words left empty keep a line's place where they stand, so they can still be
+          // pointed at and typed into there.
+          for (const el of host.shadowRoot!.querySelectorAll("[data-edp-text]"))
+            if (!el.textContent?.trim()) el.append(" ");
           host.removeAttribute("data-error");
           view.bounds = { ...bounds };
           view.data = full;
