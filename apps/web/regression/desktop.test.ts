@@ -1617,6 +1617,35 @@ it("folds a mind map topic by its mark or Mod+/, opens it to add under it, takes
   await page.keyboard.type("Expired");
   await page.keyboard.press("Enter");
   await expect.poll(async () => (await branches()).map((b) => b.label), { timeout: 10_000 }).toEqual(["Valid", "Invalid", "Expired"]);
+  // A topic whose words are typed away is still there to choose, and to delete.
+  await settled();
+  const unknown = await wordsAt("Unknown user");
+  await page.mouse.click(unknown.cx, unknown.cy);
+  await settled();
+  await page.keyboard.press("F2");
+  await page.waitForFunction(() => document.activeElement instanceof HTMLTextAreaElement);
+  await page.keyboard.press("Meta+A");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await branches())[1].children!.map((c) => c.label), { timeout: 10_000 }).toEqual(["Wrong password", ""]);
+  await settled();
+  const other = await wordsAt("Wrong password");
+  await page.mouse.click(other.cx, other.cy);
+  await settled();
+  const empty = await page.evaluate(() => {
+    for (const host of document.querySelectorAll("[data-module-id]"))
+      for (const el of host.shadowRoot!.querySelectorAll("[data-edp-text]"))
+        if (el.textContent === " ") {
+          const r = el.getBoundingClientRect();
+          return { x: r.x, cy: r.y + r.height / 2, height: r.height };
+        }
+    throw Error("no empty words");
+  });
+  expect(empty.height).toBeGreaterThan(8);
+  await page.mouse.click(empty.x + 12, empty.cy);
+  await settled();
+  await page.keyboard.press("Delete");
+  await expect.poll(async () => (await branches())[1].children!.map((c) => c.label), { timeout: 10_000 }).toEqual(["Wrong password"]);
 });
 
 it("adds under a topic deep in a mind map without covering its words, grows clear of what is above, marks only the folds wanted, and grows a new empty map from its side, undone back into view", async () => {

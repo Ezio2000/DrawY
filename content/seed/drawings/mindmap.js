@@ -48,7 +48,8 @@ const walk = (n, depth, path) => {
     depth,
   };
   const fs = depth === 1 ? size : wordSize(depth);
-  node.tw = measure(label, fs, depth === 1 ? 700 : 400);
+  // Empty words still take a short stretch, so the topic can be seen, pointed at and retyped.
+  node.tw = label.trim() ? measure(label, fs, depth === 1 ? 700 : 400) : fs * 2;
   node.w = node.tw + badge(node, fs) + noteMark(node, fs) + (depth === 1 ? size * 1.6 : 0);
   const all = kids.map((c, j) => walk(c, depth + 1, api.path(path + ".children", c, j)));
   // A folded topic hides its topics behind a count of them.
@@ -96,6 +97,7 @@ const marked = (n, x, dir, fs, weight, y = n.y) => {
     out += `<rect x="${bx}" y="${y - bh / 2}" width="${bw}" height="${bh}" rx="${bh / 2}" fill="${priorities[n.priority]}"/><text x="${bx + bw / 2}" y="${y}" text-anchor="middle" font-size="${fs * 0.7}" font-weight="700" fill="${paper}">${n.priority.toUpperCase()}</text>`;
     at += dir * b;
   }
+  if (!n.label.trim()) out += `<rect x="${dir > 0 ? at : at - n.tw}" y="${y - fs * 0.6}" width="${n.tw}" height="${fs * 1.2}" fill="none"/>`;
   out += `<text x="${at}" y="${y}" text-anchor="${dir > 0 ? "start" : "end"}" font-size="${fs}" font-weight="${weight}" fill="${ink}"${api.text(n.text)}>${esc(n.label)}</text>`;
   at += dir * (n.tw + fs * 0.35);
   if (n.note) {
