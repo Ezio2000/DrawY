@@ -1146,14 +1146,18 @@ export function Retype({
     const follow = () => {
       const el = ref.current!,
         area = stage.getBoundingClientRect(),
-        { rect: r, size: s } = pointed.place(),
+        { rect: r, size: s, align } = pointed.place(),
         size = Math.min(48, Math.max(13, s));
-      // Over the middle of the words, growing both ways as they are typed.
+      // Over the words from the side they are written from, growing the way they grow as
+      // they are typed: words written from their start never cover what comes before them.
+      const pad = 7;
       Object.assign(el.style, {
-        left: r.left - area.left + r.width / 2 + "px",
+        left: r.left - area.left + (align === "start" ? -pad : align === "end" ? r.width + pad : r.width / 2) + "px",
         top: r.top - area.top + r.height / 2 - size * 0.75 - 4 + "px",
-        minWidth: Math.max(96, r.width + 28) + "px",
+        minWidth: Math.max(align === "middle" ? 96 : 64, r.width + pad * 2) + "px",
         fontSize: size + "px",
+        translate: align === "start" ? "0 0" : align === "end" ? "-100% 0" : "-50% 0",
+        textAlign: align === "start" ? "left" : align === "end" ? "right" : "center",
       });
       frame = requestAnimationFrame(follow);
     };

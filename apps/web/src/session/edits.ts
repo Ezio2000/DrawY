@@ -1,5 +1,5 @@
 import type { Bounds, Work, WorkEdit } from "../../../../modules/contracts/index.ts";
-import { applied, moveParts, showable } from "../../../../modules/editing/index.ts";
+import { applied, grown, moveParts, showable } from "../../../../modules/editing/index.ts";
 import { api } from "../api.ts";
 import type { Context } from "./types.ts";
 
@@ -99,7 +99,8 @@ export class Edits {
 
   /** Gives the modules whose data a hand edit changed the room their drawings say they need,
    * once they are drawn with it, as part of the same step: a mind map a person adds topics
-   * to grows around its middle instead of crowding them. A module never shrinks by itself. */
+   * to grows around its middle instead of crowding them, or away from a module beside it
+   * rather than over it. A module never shrinks by itself. */
   private async room(edit: WorkEdit, saved: Work) {
     const view = this.ctx.view;
     const changed = (edit.modules ?? []).filter((m) => m.data);
@@ -112,10 +113,9 @@ export class Edits {
       const needs = view.needs(id);
       if (!m || !sceneId || !needs || (needs.width <= m.bounds.width && needs.height <= m.bounds.height)) continue;
       const b = m.bounds,
-        width = Math.max(b.width, needs.width),
-        height = Math.max(b.height, needs.height);
+        others = this.ctx.revisions.work!.scenes[sceneId].modules.filter((x) => x.id !== id).map((x) => x.bounds);
       const moves = scenes.get(sceneId) ?? [];
-      moves.push({ id, bounds: { x: b.x - (width - b.width) / 2, y: b.y - (height - b.height) / 2, width, height } });
+      moves.push({ id, bounds: grown(b, Math.max(b.width, needs.width), Math.max(b.height, needs.height), others) });
       scenes.set(sceneId, moves);
     }
     for (const [sceneId, moves] of scenes) await this.commit((w) => moveParts(w, sceneId, moves), { joins: true }).catch(() => {});

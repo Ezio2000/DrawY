@@ -111,15 +111,23 @@ export class History {
       return done;
     });
   }
+  /** Lays the work as `to`, with what was selected before the step, and brings into view
+   * what it selected, or else what changed, where the view has gone elsewhere (to a module
+   * the step added and has now taken away). */
   private async lay(to: Work, step: Step) {
     this.moving = true;
     try {
+      let changed: string[] = [];
       const saved = await this.ctx.edits.commit((w) => {
         const edit = revert(w, to);
+        changed = (edit.modules ?? []).map((m) => m.id);
         return isEmptyEdit(edit) ? null : edit;
       }, { back: to.revision });
       const v = this.ctx.view;
-      if (step.selection && v) v.select(step.selection.modules.filter((id) => Object.values(to.scenes).some((s) => s.modules.some((m) => m.id === id))), step.selection.links);
+      const there = (id: string) => Object.values(to.scenes).some((s) => s.modules.some((m) => m.id === id));
+      if (step.selection && v) v.select(step.selection.modules.filter(there), step.selection.links);
+      const shown = step.selection?.modules.filter(there) ?? [];
+      if (saved !== undefined) v?.reveal?.(shown.length ? shown : changed.filter(there));
       return saved !== undefined;
     } catch {
       return false;

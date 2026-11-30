@@ -114,17 +114,24 @@ for (const { dir, list } of sides) {
   list.forEach(reach);
   const deeper = Math.max(0, widest.length - 2);
   const used = widest.reduce((s, w) => s + (w ?? 0), 0);
-  room.width = Math.max(room.width, 2 * (cw / 2 + used + size * (1.8 + 1.2 * deeper) + pad));
+  // The least gaps between the levels keep a topic's fold mark and the start of its lines
+  // clear of the words on either side; what room is left over widens them, the first most.
+  const least1 = size * 2,
+    least = size * 1.8;
+  const leastAll = least1 + least * deeper;
+  room.width = Math.max(room.width, 2 * (cw / 2 + used + leastAll + pad));
   room.height = Math.max(room.height, list.reduce((s, b) => s + b.leaves, 0) * size * 2.2 + size * 2);
   const slack = avail - (cw / 2 + used);
+  const spare = slack - leastAll;
+  const squeeze = Math.max(0.45, Math.min(1, slack / leastAll));
   const gap1 =
-    slack > 0
-      ? Math.min(W * 0.14, deeper ? slack * 0.65 : slack)
-      : size * 0.9;
+    spare > 0
+      ? Math.max(least1, Math.min(W * 0.14, least1 + (deeper ? spare * 0.65 : spare)))
+      : least1 * squeeze;
   const gap = deeper
-    ? slack > 0
-      ? Math.min(W * 0.055, (slack * 0.35) / deeper)
-      : size * 0.6
+    ? spare > 0
+      ? Math.max(least, Math.min(W * 0.055, least + (spare * 0.35) / deeper))
+      : least * squeeze
     : 0;
   // Each branch takes a share of the height by the points at its ends, and each point
   // its share of its parent's, packed no further apart than a comfortable line.

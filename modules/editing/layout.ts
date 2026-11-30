@@ -176,6 +176,22 @@ export function scaled(b: Bounds, from: Bounds, to: Bounds): Bounds {
     height: Math.max(1, b.height * sy),
   };
 }
+/** A box grown to a size: around its middle, unless that reaches over one of `others` it
+ * stood clear of; then from the edge facing that one, across, down or both, whichever first
+ * keeps them all clear. Where nothing does, it grows around its middle. */
+export function grown(b: Bounds, width: number, height: number, others: Bounds[]): Bounds {
+  const meets = (p: Bounds, q: Bounds) => p.x < q.x + q.width && q.x < p.x + p.width && p.y < q.y + q.height && q.y < p.y + p.height;
+  const clear = others.filter((o) => !meets(o, b));
+  // Around the middle, kept on the near edge, kept on the far edge.
+  const xs = [b.x - (width - b.width) / 2, b.x, b.x - (width - b.width)],
+    ys = [b.y - (height - b.height) / 2, b.y, b.y - (height - b.height)];
+  const tries = [[0, 0], [0, 1], [0, 2], [1, 0], [2, 0], [1, 1], [1, 2], [2, 1], [2, 2]];
+  for (const [i, j] of tries) {
+    const c = { x: xs[i], y: ys[j], width, height };
+    if (!clear.some((o) => meets(o, c))) return c;
+  }
+  return { x: xs[0], y: ys[0], width, height };
+}
 
 /** A guide a dragged box snapped to: a vertical line at x, or a horizontal one at y,
  * running between `from` and `to` along it. */

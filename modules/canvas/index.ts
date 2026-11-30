@@ -40,11 +40,13 @@ export type Pointed =
       text: string;
       /** The data path the drawing marked these words as, when it marked them. */
       path?: string;
-      /** Where the words are on screen now, and their size there; the view may have
-       * moved since they were pointed at. */
-      place: () => { rect: DOMRect; size: number };
+      /** Where the words are on screen now, their size there and the side they are written
+       * from; the view may have moved since they were pointed at. */
+      place: () => { rect: DOMRect; size: number; align: Align };
     }
   | { kind: "picture"; moduleId: string; material: string };
+/** The side words are written from: their start, their middle or their end. */
+export type Align = "start" | "middle" | "end";
 /** How far from a place in a tree, in screen pixels, a topic dragged there still goes in. */
 const DROP_REACH = 56;
 /** Where an end of a link would bind at a point: the end, where it lands on the scene, and
@@ -179,16 +181,20 @@ const HOLD_MS = 500,
 const fingers = () =>
   typeof matchMedia === "function" && matchMedia("(any-pointer: coarse)").matches;
 /** Distance from a point to a segment. */
-/** Where words are on screen, and the size their type shows at: an HTML element's type is
- * scaled by how much larger it shows than it lays out; an SVG's is about its line's height. */
+/** Where words are on screen, the size their type shows at and the side they are written
+ * from: an HTML element's type is scaled by how much larger it shows than it lays out; an
+ * SVG's is about its line's height. */
 function placeOf(words: Element) {
   const rect = words.getBoundingClientRect();
+  const style = getComputedStyle(words);
+  const html = words instanceof HTMLElement;
+  const side = html ? style.textAlign : style.textAnchor;
+  const align: Align =
+    side === "middle" || side === "center" ? "middle" : side === "left" ? "start" : side === "right" ? "end" : (side === "end") !== (style.direction === "rtl") ? "end" : "start";
   return {
     rect,
-    size:
-      words instanceof HTMLElement
-        ? parseFloat(getComputedStyle(words).fontSize) * (rect.width / (words.offsetWidth || rect.width))
-        : rect.height * 0.8,
+    align,
+    size: html ? parseFloat(style.fontSize) * (rect.width / (words.offsetWidth || rect.width)) : rect.height * 0.8,
   };
 }
 /** Data with a value dragged by a handle: a record's fields given whole merge into it (a
@@ -264,6 +270,8 @@ export class Canvas {
    * selected, where a dragged item would go, and the region a drag would drop on. */
   private slotMark?: HTMLButtonElement;
   private nearSlot: { list: string; index: number; at: Point } | null = null;
+  /** The toggle of the module selected nearest the pointer, by its path. */
+  private nearToggle: string | null = null;
   private handleMarks: HTMLButtonElement[] = [];
   private toggleMarks: HTMLButtonElement[] = [];
   private dropLine = document.createElement("div");
@@ -1982,13 +1990,15 @@ export class Canvas {
       mark.style.display = h ? "grid" : "none";
       if (h) Object.assign(mark.style, on(h.at));
     });
-    // What turns on and off in the module selected (a topic folded) is pressed on its mark.
+    // What turns on and off in the module selected (a topic folded) is pressed on its mark:
+    // a minus to fold what is open, and over what is folded, which the drawing marks itself,
+    // only a place to press.
     const toggles = this.shownToggles()?.toggles ?? [];
     while (this.toggleMarks.length < toggles.length) {
       const mark = control(
         { editToggle: String(this.toggleMarks.length) },
-        fingers() ? 40 : 18,
-        `width:13px;height:13px;border-radius:50%;border:1.5px solid ${ACCENT};background:rgba(255,255,255,.35)`,
+        fingers() ? 40 : 22,
+        "width:14px;height:14px;border-radius:50%",
         /^en/i.test(document.documentElement.lang) ? "Fold or open" : "折叠或展开",
       ) as HTMLButtonElement;
       mark.style.zIndex = "5";
@@ -1996,21 +2006,36 @@ export class Canvas {
       this.element.append(mark);
       this.toggleMarks.push(mark);
     }
+    const minus = `linear-gradient(${ACCENT},${ACCENT}) center/7px 1.5px no-repeat,#fff`;
     this.toggleMarks.forEach((mark, i) => {
       const g = toggles[i];
       mark.style.display = g ? "grid" : "none";
-      if (g) Object.assign(mark.style, on(g.at));
+      if (!g) return;
+      Object.assign(mark.style, on(g.at));
+      Object.assign((mark.firstChild as HTMLElement).style, g.on ? { background: "none", border: "0", boxShadow: "none" } : { background: minus, border: `1.5px solid ${ACCENT}`, boxShadow: "0 1px 3px rgba(0,0,0,.18)" });
     });
     const slot = this.slotMark!;
     const near = this.nearSlot;
     slot.style.display = near && this.editing && !this.gesture && this.tool === "select" ? "grid" : "none";
     if (near) Object.assign(slot.style, on(near.at));
   }
-  /** The toggles of the one module selected while editing, in order. */
+  /** The toggles of the one module selected while editing that show, in order: those on
+   * (a topic folded), and those of the parts selected, the part under the pointer or near
+   * it, so the marks of a large map do not crowd its lines. A toggle belongs to the part
+   * with the longest path its own path goes on from. */
   private shownToggles() {
     const moduleId = this.editing && !this.gesture && this.tool === "select" && this.selection.length === 1 ? this.selection[0] : undefined;
     const map = moduleId ? this.renderer.editMap(moduleId) : undefined;
-    return moduleId && map ? { moduleId, toggles: map.toggles } : undefined;
+    const m = moduleId ? this.renderer.instances.get(moduleId) : undefined;
+    if (!moduleId || !map || !m) return undefined;
+    const data = this.drawnData(m);
+    const owner = (path: string) =>
+      map.parts.filter((p) => path.startsWith(p.path + ".")).sort((a, b) => b.path.length - a.path.length)[0]?.path;
+    const live = new Set([...this.selectedParts.map((p) => p.path), ...(this.hoveredPart?.moduleId === moduleId ? [this.hoveredPart.path] : [])]);
+    const toggles = map.toggles
+      .map((g) => ({ ...g, on: !!getAt(data, g.path) }))
+      .filter((g) => g.on || g.path === this.nearToggle || live.has(owner(g.path) ?? ""));
+    return { moduleId, toggles };
   }
   /** Turns the value a module's toggle at `path` stands for on or off. */
   toggle(moduleId: string, path: string) {
@@ -2308,17 +2333,26 @@ export class Canvas {
     this.near = near;
     this.paint();
   }
-  /** The place for a new item nearest the pointer, in the module selected alone. */
+  /** The place for a new item nearest the pointer, and the toggle, in the module selected
+   * alone. */
   private hoverSlot(clientX: number, clientY: number) {
     const map = this.editing && this.partsOn && this.selection.length === 1 ? this.renderer.editMap(this.selection[0]) : undefined;
     const p = this.toScene(clientX, clientY),
       reach = 16 / this.camera.scale;
-    const near = map?.slots
+    const slot = map?.slots
       .map((s) => ({ s, d: Math.hypot(s.at.x - p.x, s.at.y - p.y) }))
       .filter((x) => x.d <= reach)
-      .sort((a, b) => a.d - b.d)[0]?.s ?? null;
-    if (near?.list === this.nearSlot?.list && near?.index === this.nearSlot?.index) return;
+      .sort((a, b) => a.d - b.d)[0];
+    const fold = map?.toggles
+      .map((g) => ({ g, d: Math.hypot(g.at.x - p.x, g.at.y - p.y) }))
+      .filter((x) => x.d <= reach * 1.5)
+      .sort((a, b) => a.d - b.d)[0];
+    // Where a fold mark is nearer, the "+" gives way to it rather than sit over it.
+    const near = slot && !(fold && fold.d < slot.d) ? slot.s : null;
+    const toggle = fold?.g.path ?? null;
+    if (near?.list === this.nearSlot?.list && near?.index === this.nearSlot?.index && toggle === this.nearToggle) return;
     this.nearSlot = near;
+    this.nearToggle = toggle;
     this.paintEditMarks();
   }
   private hoverPart(part: PartPick | null) {
@@ -2493,7 +2527,7 @@ export class Canvas {
         moduleId: linkId,
         link: true,
         text: "",
-        place: () => ({ rect, size: 14 }),
+        place: () => ({ rect, size: 14, align: "middle" }),
       });
     }
     e.preventDefault();

@@ -4172,6 +4172,13 @@
               "quick": true,
               "options": [
                 {
+                  "value": "none",
+                  "label": {
+                    "zh": "无",
+                    "en": "None"
+                  }
+                },
+                {
                   "value": "p0",
                   "label": {
                     "zh": "P0",
@@ -4197,13 +4204,6 @@
                   "label": {
                     "zh": "P3",
                     "en": "P3"
-                  }
-                },
-                {
-                  "value": "none",
-                  "label": {
-                    "zh": "无",
-                    "en": "None"
                   }
                 }
               ]
