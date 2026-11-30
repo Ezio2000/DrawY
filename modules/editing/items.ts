@@ -151,6 +151,13 @@ export function setAt(work: Work, sceneId: string, id: string, path: string, val
   }
   return rewritten(work, sceneId, id, withValue(work, part, path, value));
 }
+/** Sets one value at several paths of a part's data in one edit: every branch of a mind map
+ * folded or opened at once. */
+export function setEach(work: Work, sceneId: string, id: string, paths: string[], value: unknown): WorkEdit | null {
+  const { part } = partIn(work, sceneId, id);
+  const next = paths.reduce((data, path) => withValue(work, { ...part, data } as Part, path, value), part.data);
+  return rewritten(work, sceneId, id, next);
+}
 /** Points a reference at another item, as a message's end dropped on another lifeline. */
 export function retarget(work: Work, sceneId: string, id: string, path: string, to: string): WorkEdit | null {
   const { part } = partIn(work, sceneId, id);

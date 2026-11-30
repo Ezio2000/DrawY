@@ -1884,7 +1884,7 @@ it("draws a mind map's centre as a part holding its branches, and says how much 
     const view = window.drawyView;
     return {
       centre: view.editMap("small")!.parts.find((p) => p.path === "center"),
-      toggles: view.editMap("small")!.toggles.map((g) => g.path),
+      toggles: view.editMap("small")!.toggles,
       small: view.needs("small"),
       big: view.needs("big"),
       crowded: view.crowded().map((c) => c.moduleId),
@@ -1898,7 +1898,11 @@ it("draws a mind map's centre as a part holding its branches, and says how much 
       const path = `${at}.${n.id ? "#" + n.id : i}`;
       return n.children?.length ? [path + ".collapsed", ...parents(n.children as { id: string }[], path + ".children")] : [];
     });
-  expect(read.toggles.sort()).toEqual(parents(example.branches, "branches").sort());
+  const topics = read.toggles.filter((g) => g.part !== "center");
+  expect(topics.map((g) => g.paths[0]).sort()).toEqual(parents(example.branches, "branches").sort());
+  expect(topics.every((g) => g.paths.length === 1 && g.paths[0] === g.part + ".collapsed")).toBe(true);
+  // The centre folds or opens every branch with points at once.
+  expect(read.toggles.find((g) => g.part === "center")?.paths.sort()).toEqual(parents(example.branches, "branches").filter((p) => p.split(".").length === 3).sort());
   // The example fits its box; forty more points need about forty more lines.
   expect(read.small!.width).toBeLessThanOrEqual(760);
   expect(read.small!.height).toBeLessThanOrEqual(380);

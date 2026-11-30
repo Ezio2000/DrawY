@@ -2,7 +2,7 @@
 // colour, and its points as words written on the ends of curved lines, as deep as the
 // outline goes. A topic can carry a priority (P0 to P3) and a note, and can be folded,
 // its topics hidden behind a count of them. For brainstorms, the facets of a topic,
-// outlines and test cases.
+// outlines and test cases. The centre folds or opens all the branches at once.
 const d = api.data,
   t = api.theme;
 const W = api.width,
@@ -55,6 +55,7 @@ const walk = (n, depth, path) => {
   node.folded = !plain && !!n?.collapsed && all.length > 0;
   node.hidden = node.folded ? all.reduce((s, c) => s + 1 + count(c), 0) : 0;
   node.parent = all.length > 0;
+  node.total = all.length;
   node.children = node.folded ? [] : all;
   node.leaves = Math.max(1, node.children.reduce((s, c) => s + c.leaves, 0));
   return node;
@@ -188,9 +189,9 @@ for (const { dir, list } of sides) {
     }
     if (n.parent) api.toggle(n.path + ".collapsed", knob);
     n.children.forEach((c) => draw(c, n, col));
-    // A new point goes after the node's last, or is its first.
+    // A new point goes after the node's last (after all it hides, when folded), or is its first.
     const last = n.children.at(-1);
-    api.slot(n.path + ".children", n.children.length, {
+    api.slot(n.path + ".children", n.total, {
       x: n.depth === 1 && !gap ? n.end.x + dir * size * 0.6 : n.start + dir * size * 0.2,
       y: last ? last.y + n.row / 2 : n.y,
     });
@@ -200,6 +201,15 @@ for (const { dir, list } of sides) {
 // The centre is a part too, whose items are the branches.
 shapes += `<rect x="${cx - cw / 2}" y="${cy - ch / 2}" width="${cw}" height="${ch}" rx="${ch / 2}" fill="${d.color || ink}"${api.part("center", { children: "branches" })}/>`;
 words += `<text x="${cx}" y="${cy}" text-anchor="middle" font-size="${cs}" font-weight="700" fill="${paper}"${api.text("center")}>${esc(d.center)}</text>`;
+// The centre folds or opens every branch with points at once, at its right edge.
+// With all of them folded, a plus there says so.
+const folding = branches.filter((b) => b.parent);
+const hub = { x: cx + cw / 2 + size * 0.65, y: cy };
+if (folding.length) api.toggle(folding.map((b) => b.path + ".collapsed"), hub, { part: "center" });
+if (folding.length && folding.every((b) => b.folded)) {
+  const r = size * 0.5;
+  shapes += `<circle cx="${hub.x}" cy="${hub.y}" r="${r}" fill="${paper}" stroke="${d.color || ink}" stroke-width="${sw}"/><path d="M${hub.x - r * 0.5} ${hub.y}H${hub.x + r * 0.5}M${hub.x} ${hub.y - r * 0.5}V${hub.y + r * 0.5}" stroke="${d.color || ink}" stroke-width="${sw}" stroke-linecap="round"/>`;
+}
 // A new branch grows from under the centre.
 api.slot("branches", branches.length, { x: cx, y: Math.min(H - 4, cy + ch / 2 + size) });
 api.needs(room);
