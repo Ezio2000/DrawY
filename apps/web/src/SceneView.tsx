@@ -127,7 +127,7 @@ export function SceneView({
   parts?: CanvasOptions["parts"];
   /** What is done to the items of a drawing's lists on the canvas while editing: a new one at
    * a place, one moved, a reference pointed elsewhere, a value dragged, one made between two. */
-  items?: Pick<CanvasOptions, "insert" | "reorder" | "retarget" | "setValue" | "create">;
+  items?: Pick<CanvasOptions, "insert" | "reorder" | "retarget" | "setValue" | "toggle" | "create">;
   /** How far the automatic view may zoom past the whole drawing to fill the screen. */
   fill?: number;
   /** Ways to start on a blank scene by hand, under the note that it is blank. */
@@ -192,6 +192,7 @@ export function SceneView({
       reorder: (at) => callbacks.current.items?.reorder?.(at),
       retarget: (at) => callbacks.current.items?.retarget?.(at),
       setValue: (at) => callbacks.current.items?.setValue?.(at),
+      toggle: (at) => callbacks.current.items?.toggle?.(at),
       create: (at) => callbacks.current.items?.create?.(at),
       place: (at, box) => callbacks.current.place?.(at, box),
       ink: (points, how) => callbacks.current.ink?.(points, how),

@@ -16,8 +16,10 @@ export interface Declared {
   /** A point handle carries how a place in the drawing's units reads as its value. */
   handles: { path: string; kind: HandleKind; at: Point; axis?: "x" | "y"; scale?: number; unproject?: (x: number, y: number) => unknown }[];
   creates: { list: string; between: [string, string]; fields?: Record<string, unknown>; rows?: "x" | "y" }[];
-  /** Marks a press on which turns a value on or off, such as a topic folded. */
-  toggles: { path: string; at: Point }[];
+  /** Marks a press on which turns values on or off together, such as a topic folded (on
+   * when all are), and the part they belong to: the one the first is a value of, unless the
+   * drawing named another. */
+  toggles: { paths: string[]; at: Point; part: string }[];
   outline?: string | Bounds;
   /** The size the drawing needs to show its data without crowding it, in its own units. */
   needs?: { width: number; height: number };
@@ -58,8 +60,10 @@ export interface EditableAPI {
   /** Where links meet the module: an SVG path in its units, or a box. */
   outline(shape: string | Bounds): string;
   /** A mark at `at` a press on which turns the value at `path` on or off: a topic folded
-   * or opened. */
-  toggle(path: string, at: Point): string;
+   * or opened. Given several paths, it is on when all are and turns them all, as a mind
+   * map's centre folds or opens every branch. It belongs to the part the (first) value is a
+   * field of, or to `part`. */
+  toggle(path: string | string[], at: Point, options?: { part?: string }): string;
   /** The path of an item of a list: by its id when it has one, else by its place. */
   path(list: string, item: unknown, index: number): string;
   /** The size the drawing needs to show its data without crowding it: a module drawn
@@ -110,8 +114,9 @@ export function editable(live = true) {
       if (live) declared.creates.push({ ...o });
       return "";
     },
-    toggle: (path, at) => {
-      if (live) declared.toggles.push({ path, at: { x: at.x, y: at.y } });
+    toggle: (path, at, o) => {
+      const paths = [path].flat();
+      if (live && paths.length) declared.toggles.push({ paths, at: { x: at.x, y: at.y }, part: o?.part ?? paths[0].slice(0, Math.max(0, paths[0].lastIndexOf("."))) });
       return "";
     },
     outline: (shape) => {

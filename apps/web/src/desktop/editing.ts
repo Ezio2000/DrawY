@@ -10,7 +10,6 @@ import {
   following,
   insertItem,
   isClip,
-  itemOf,
   labelOf,
   listOf,
   moveItem,
@@ -19,6 +18,7 @@ import {
   pasteOutline,
   retarget as retargetItem,
   setAt,
+  setEach,
   wordsFor,
   wordsOf,
   type Alignment,
@@ -161,6 +161,10 @@ export function useEditing({
       typed: () => ahead.take(),
     });
   };
+  /** The value that folds a part's own items away (a topic's `collapsed`), if it has one: a
+   * toggle of the part that is one value of its own. */
+  const foldOf = (moduleId: string, part: string) =>
+    canvasRef.current?.editMap(moduleId)?.toggles.find((g) => g.part === part && g.paths.length === 1 && g.paths[0].startsWith(part + "."))?.paths[0];
   /** Inserts a new item into a list of a module, showing words to type over, and types into
    * it; `near` is the part the key or press came from. `open` is a toggle turned off with it,
    * as a folded topic opens to show the topic added under it. */
@@ -181,7 +185,15 @@ export function useEditing({
   /** What is done to the items of a drawing's lists on the canvas: each one hand edit. */
   const items = {
     insert({ moduleId, list, index }: { moduleId: string; list: string; index: number }) {
-      insertTyped(moduleId, list, index);
+      // Pressed under a folded topic, the topic opens to show what is added.
+      const holder = canvasRef.current?.editMap(moduleId)?.parts.find((p) => p.children === list || (list.startsWith(p.path + ".") && !list.slice(p.path.length + 1).includes(".")));
+      const fold = holder && foldOf(moduleId, holder.path);
+      const m = session.get().shown?.scenes[sceneId]?.modules.find((x) => x.id === moduleId);
+      const shut = fold && m && getAt({ ...(drawingOf(session.get().shown!, m.drawingId)?.defaults ?? {}), ...m.data }, fold) ? fold : undefined;
+      insertTyped(moduleId, list, index, {}, holder?.path, shut);
+    },
+    toggle({ moduleId, paths, value }: { moduleId: string; paths: string[]; value: boolean }) {
+      void base.edit((w, s) => setEach(w, s, moduleId, paths, value));
     },
     reorder({ moduleId, list, item, to, into }: { moduleId: string; list: string; item: string | number; to: number; into?: string }) {
       if (!into || into === list) return void base.edit((w, s) => moveItem(w, s, moduleId, list, item, to));
@@ -235,11 +247,13 @@ export function useEditing({
         })
         .then((done) => done && path && c.selectPart({ moduleId: m.id, path }));
     };
-    // The toggle of the part itself (a topic's folding), on when the value is.
-    const own = c.editMap(m.id)?.toggles.find((g) => itemOf(g.path) === undefined && g.path.startsWith(part.path + ".") && !g.path.slice(part.path.length + 1).includes("."));
-    const shut = own && getAt({ ...(drawingOf(w, m.drawingId)?.defaults ?? {}), ...m.data }, own.path) ? own.path : undefined;
+    // The toggle of the part (a topic's folding, or every branch's from a mind map's centre),
+    // and the value that folds its own items away, if they are.
+    const own = c.editMap(m.id)?.toggles.find((g) => g.part === part.path);
+    const fold = foldOf(m.id, part.path);
+    const shut = fold && getAt({ ...(drawingOf(w, m.drawingId)?.defaults ?? {}), ...m.data }, fold) ? fold : undefined;
     if (own && mod && e.code === "Slash") {
-      c.toggle(m.id, own.path);
+      c.toggle(m.id, own.paths);
       return true;
     }
     const childCount = () => {
@@ -298,12 +312,12 @@ export function useEditing({
     const m = part && w?.scenes[sceneId]?.modules.find((x) => x.id === part.moduleId);
     if (!c || !part || !w || !m) return false;
     const under = childrenOf(w, m, part.path) ?? c.editMap(m.id)?.parts.find((p) => p.path === part.path)?.children;
-    const toggle = c.editMap(m.id)?.toggles.find((g) => g.path.startsWith(part.path + ".") && !g.path.slice(part.path.length + 1).includes("."));
+    const fold = foldOf(m.id, part.path);
     if (!under) return false;
     void base.edit((w2, s) => {
       const now = w2.scenes[s]?.modules.find((x) => x.id === m.id);
-      const shut = toggle && now && getAt({ ...(drawingOf(w2, now.drawingId)?.defaults ?? {}), ...now.data }, toggle.path);
-      const opened = shut ? setAt(w2, s, m.id, toggle.path, false) : null;
+      const shut = fold && now && getAt({ ...(drawingOf(w2, now.drawingId)?.defaults ?? {}), ...now.data }, fold);
+      const opened = shut ? setAt(w2, s, m.id, fold, false) : null;
       const r = pasteOutline(opened ? applied(w2, opened) : w2, s, m.id, under, text);
       if (!r) return null;
       return opened ? (composed(opened, r.edit) as WorkEdit) : r.edit;

@@ -104,6 +104,8 @@ export interface CanvasOptions {
   retarget?: (at: { moduleId: string; path: string; to: string }) => void;
   /** A value dragged by its handle to another: a number, or a place on a map. */
   setValue?: (at: { moduleId: string; path: string; value: unknown }) => void;
+  /** A toggle of a module pressed: its values all set on, or off. */
+  toggle?: (at: { moduleId: string; paths: string[]; value: boolean }) => void;
   /** A drag from one item's region to another's that makes a new item between them. */
   create?: (at: { moduleId: string; list: string; index: number; values: Record<string, unknown> }) => void;
   cameraChanged?: (camera: Camera) => void;
@@ -270,7 +272,7 @@ export class Canvas {
    * selected, where a dragged item would go, and the region a drag would drop on. */
   private slotMark?: HTMLButtonElement;
   private nearSlot: { list: string; index: number; at: Point } | null = null;
-  /** The toggle of the module selected nearest the pointer, by its path. */
+  /** The toggle of the module selected nearest the pointer, by the part it belongs to. */
   private nearToggle: string | null = null;
   private handleMarks: HTMLButtonElement[] = [];
   private toggleMarks: HTMLButtonElement[] = [];
@@ -2015,32 +2017,44 @@ export class Canvas {
       Object.assign((mark.firstChild as HTMLElement).style, g.on ? { background: "none", border: "0", boxShadow: "none" } : { background: minus, border: `1.5px solid ${ACCENT}`, boxShadow: "0 1px 3px rgba(0,0,0,.18)" });
     });
     const slot = this.slotMark!;
-    const near = this.nearSlot;
-    slot.style.display = near && this.editing && !this.gesture && this.tool === "select" ? "grid" : "none";
-    if (near) Object.assign(slot.style, on(near.at));
+    const shown = this.shownSlot();
+    slot.style.display = shown ? "grid" : "none";
+    if (shown) Object.assign(slot.style, on(shown.at));
+  }
+  /** The place for a new item whose "+" shows: the one nearest the pointer, or with one part
+   * chosen, the place after its own last item (a topic's last point, a mind map centre's
+   * last branch), so adding under it is a press away without looking for where. */
+  private shownSlot() {
+    if (!this.editing || this.gesture || this.tool !== "select" || this.selection.length !== 1) return null;
+    if (this.nearSlot) return this.nearSlot;
+    const part = this.chosenPart;
+    const map = part && !this.moreParts.length ? this.renderer.editMap(part.moduleId) : undefined;
+    if (!part || !map) return null;
+    const children = map.parts.find((p) => p.path === part.path)?.children;
+    const own = (list: string) => list === children || (list.startsWith(part.path + ".") && !list.slice(part.path.length + 1).includes("."));
+    return map.slots.filter((x) => own(x.list)).sort((a, b) => b.index - a.index)[0] ?? null;
   }
   /** The toggles of the one module selected while editing that show, in order: those on
    * (a topic folded), and those of the parts selected, the part under the pointer or near
-   * it, so the marks of a large map do not crowd its lines. A toggle belongs to the part
-   * with the longest path its own path goes on from. */
+   * it, so the marks of a large map do not crowd its lines. */
   private shownToggles() {
     const moduleId = this.editing && !this.gesture && this.tool === "select" && this.selection.length === 1 ? this.selection[0] : undefined;
     const map = moduleId ? this.renderer.editMap(moduleId) : undefined;
     const m = moduleId ? this.renderer.instances.get(moduleId) : undefined;
     if (!moduleId || !map || !m) return undefined;
     const data = this.drawnData(m);
-    const owner = (path: string) =>
-      map.parts.filter((p) => path.startsWith(p.path + ".")).sort((a, b) => b.path.length - a.path.length)[0]?.path;
     const live = new Set([...this.selectedParts.map((p) => p.path), ...(this.hoveredPart?.moduleId === moduleId ? [this.hoveredPart.path] : [])]);
     const toggles = map.toggles
-      .map((g) => ({ ...g, on: !!getAt(data, g.path) }))
-      .filter((g) => g.on || g.path === this.nearToggle || live.has(owner(g.path) ?? ""));
+      .map((g) => ({ ...g, on: g.paths.every((p) => !!getAt(data, p)) }))
+      .filter((g) => g.on || g.part === this.nearToggle || live.has(g.part));
     return { moduleId, toggles };
   }
-  /** Turns the value a module's toggle at `path` stands for on or off. */
-  toggle(moduleId: string, path: string) {
+  /** Turns the values a module's toggle stands for on, or off when they all are. */
+  toggle(moduleId: string, paths: string[]) {
     const m = this.renderer.instances.get(moduleId);
-    if (m) this.options.setValue?.({ moduleId, path, value: !getAt(this.drawnData(m), path) });
+    if (!m) return;
+    const data = this.drawnData(m);
+    this.options.toggle?.({ moduleId, paths, value: !paths.every((p) => !!getAt(data, p)) });
   }
   /** The handles marked, in order: those of the parts selected, or with only the module
    * selected while editing, those of its own values (a gauge's reading, a now line) that
@@ -2349,7 +2363,7 @@ export class Canvas {
       .sort((a, b) => a.d - b.d)[0];
     // Where a fold mark is nearer, the "+" gives way to it rather than sit over it.
     const near = slot && !(fold && fold.d < slot.d) ? slot.s : null;
-    const toggle = fold?.g.path ?? null;
+    const toggle = fold?.g.part ?? null;
     if (near?.list === this.nearSlot?.list && near?.index === this.nearSlot?.index && toggle === this.nearToggle) return;
     this.nearSlot = near;
     this.nearToggle = toggle;
@@ -2668,8 +2682,9 @@ export class Canvas {
       return capture();
     }
     // The "+" of a place for a new item puts one in there.
-    if (control?.dataset.slot !== undefined && this.nearSlot && this.selection.length === 1) {
-      this.options.insert?.({ moduleId: this.selection[0], list: this.nearSlot.list, index: this.nearSlot.index });
+    const pressed = control?.dataset.slot !== undefined ? this.shownSlot() : null;
+    if (pressed) {
+      this.options.insert?.({ moduleId: this.selection[0], list: pressed.list, index: pressed.index });
       this.gesture = { ...start, kind: "press" };
       return capture();
     }
@@ -2678,7 +2693,7 @@ export class Canvas {
     const toggles = editToggle !== undefined ? this.shownToggles() : undefined;
     const flip = toggles?.toggles[Number(editToggle)];
     if (toggles && flip) {
-      this.toggle(toggles.moduleId, flip.path);
+      this.toggle(toggles.moduleId, flip.paths);
       this.gesture = { ...start, kind: "press" };
       return capture();
     }

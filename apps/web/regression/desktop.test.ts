@@ -1597,6 +1597,26 @@ it("folds a mind map topic by its mark or Mod+/, opens it to add under it, takes
   await page.getByRole("menuitemradio", { name: "P0", exact: true }).click();
   await expect.poll(async () => (await branches())[1].children![0].priority, { timeout: 10_000 }).toBe("p0");
   await expect.poll(() => drawn("P0")).toBe(true);
+  // The centre chosen shows its fold mark and the plus for a new branch: Mod+/ folds every
+  // branch with points and opens them again, and the plus adds a branch to type.
+  await settled();
+  const login = await wordsAt("Login");
+  await page.mouse.click(login.cx, login.cy);
+  await settled();
+  const shown = (selector: string) => page.evaluate((selector) => [...document.querySelectorAll<HTMLElement>(selector)].filter((m) => m.style.display !== "none").length, selector);
+  expect(await shown("[data-edit-toggle]")).toBe(1);
+  expect(await shown("[data-slot]")).toBe(1);
+  await page.keyboard.press("Meta+Slash");
+  await expect.poll(async () => (await branches()).map((b) => !!b.collapsed), { timeout: 10_000 }).toEqual([true, true]);
+  await page.keyboard.press("Meta+Slash");
+  await expect.poll(async () => (await branches()).map((b) => !!b.collapsed), { timeout: 10_000 }).toEqual([false, false]);
+  await settled();
+  const plus = (await page.locator("[data-slot]").boundingBox())!;
+  await page.mouse.click(plus.x + plus.width / 2, plus.y + plus.height / 2);
+  await page.waitForFunction(() => document.activeElement instanceof HTMLTextAreaElement);
+  await page.keyboard.type("Expired");
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await branches()).map((b) => b.label), { timeout: 10_000 }).toEqual(["Valid", "Invalid", "Expired"]);
 });
 
 it("adds under a topic deep in a mind map without covering its words, grows clear of what is above, marks only the folds wanted, and grows a new empty map from its side, undone back into view", async () => {
