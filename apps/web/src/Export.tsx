@@ -5,6 +5,7 @@ import {
   FileCode2,
   FileJson,
   GitFork,
+  Network,
   PenTool,
   FileImage,
   FileText,
@@ -21,7 +22,7 @@ import { cx } from "./cx.ts";
 import { useT } from "./i18n.tsx";
 import { useDismiss } from "./popover.ts";
 import type { Work } from "../../../modules/contracts/index.ts";
-import { excalidrawClipboard, excalidrawOf, SeveralDiagrams, toMermaid } from "./interchange.ts";
+import { excalidrawClipboard, excalidrawOf, SeveralDiagrams, toMermaid, xmindOf } from "./interchange.ts";
 
 type Format =
   | "png"
@@ -36,7 +37,8 @@ type Format =
   | "excalidraw"
   | "excalidrawCopy"
   | "mermaid"
-  | "mermaidFile";
+  | "mermaidFile"
+  | "xmind";
 /** The sizes social posts take, in pixels. */
 const cards = {
   square: [1080, 1080],
@@ -283,6 +285,13 @@ export function useExports({
         close();
         return;
       }
+      if (format === "xmind") {
+        const file = xmindOf(work, sceneId);
+        if (!file) throw Error(w.noXmind);
+        save(new Blob([file as Uint8Array<ArrayBuffer>], { type: "application/vnd.xmind.workbook" }), stem + ".xmind");
+        close();
+        return;
+      }
       if (format === "copy") {
         await navigator.clipboard.write([
           new ClipboardItem({ "image/png": png().then((p) => p.blob) }),
@@ -376,6 +385,7 @@ export function ExportItems({
       {item("excalidrawCopy", ClipboardCopy, w.excalidrawCopy)}
       {item("mermaid", GitFork, w.mermaid)}
       {item("mermaidFile", FileJson, w.mermaidFile)}
+      {item("xmind", Network, w.xmind)}
     </>
   );
 }

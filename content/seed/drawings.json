@@ -4030,7 +4030,7 @@
       "topic map"
     ],
     "category": "drawing/structure",
-    "about": "A mind map: a central idea with branches to either side, each branch in its own colour, its points written on the ends of curved lines. For brainstorms, the facets of a topic and outlines.",
+    "about": "A mind map: a central idea with branches to either side, each branch in its own colour, its points written on the ends of curved lines, as many levels deep as the outline goes. For brainstorms, the facets of a topic and outlines.",
     "tags": [
       "structure",
       "mind map",
@@ -4055,33 +4055,70 @@
           "id": "lih0z",
           "label": "概念",
           "children": [
-            "力与运动",
-            "能量守恒"
+            {
+              "id": "lfhdy",
+              "label": "力与运动",
+              "children": [
+                {
+                  "id": "lnewt",
+                  "label": "牛顿定律"
+                },
+                {
+                  "id": "lfric",
+                  "label": "摩擦力"
+                }
+              ]
+            },
+            {
+              "id": "lnrgy",
+              "label": "能量守恒"
+            }
           ]
         },
         {
           "id": "lhwe4",
           "label": "方法",
           "children": [
-            "画受力图",
-            "控制变量",
-            "估算"
+            {
+              "id": "ldraw",
+              "label": "画受力图"
+            },
+            {
+              "id": "lctrl",
+              "label": "控制变量"
+            },
+            {
+              "id": "lestm",
+              "label": "估算"
+            }
           ]
         },
         {
           "id": "lgfji",
           "label": "实验",
           "children": [
-            "测量误差",
-            "记录数据"
+            {
+              "id": "lerrr",
+              "label": "测量误差"
+            },
+            {
+              "id": "lrecd",
+              "label": "记录数据"
+            }
           ]
         },
         {
           "id": "lgqac",
           "label": "应用",
           "children": [
-            "生活现象",
-            "工程问题"
+            {
+              "id": "llife",
+              "label": "生活现象"
+            },
+            {
+              "id": "lengn",
+              "label": "工程问题"
+            }
           ]
         }
       ]
@@ -4102,7 +4139,7 @@
           "en": "Branches"
         },
         "item": {
-          "type": "record",
+          "type": "tree",
           "fields": {
             "id": {
               "type": "id"
@@ -4120,30 +4157,17 @@
                 "zh": "颜色",
                 "en": "Colour"
               }
-            },
-            "children": {
-              "type": "list",
-              "label": {
-                "zh": "要点",
-                "en": "Points"
-              },
-              "item": {
-                "type": "text",
-                "label": {
-                  "zh": "要点",
-                  "en": "Point"
-                }
-              },
-              "new": ""
             }
-          }
+          },
+          "children": "children",
+          "title": "label"
         },
         "title": "label",
         "new": {
           "label": "",
           "children": []
         },
-        "description": "[{label, children?: [points], color?}]; the first half go right, the rest left"
+        "description": "[{label, color?, children?: [nodes like this]}]: each point can have points of its own; the first half of the branches go right, the rest left"
       },
       "color": {
         "type": "color",

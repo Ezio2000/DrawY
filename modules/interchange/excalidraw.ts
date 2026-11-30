@@ -2,7 +2,7 @@ import type { Bounds, Instance, LinkEnd, Point, Work } from "../contracts/index.
 import { drawingOf, endModule, shownName } from "../contracts/index.ts";
 import { linkEnds, scenePlacing } from "../contracts/geometry.ts";
 import { bound, type Clip } from "../editing/index.ts";
-import { ClipMaker, lineBox } from "./clip.ts";
+import { ClipMaker, lineBox, type Brought } from "./clip.ts";
 import { importedPicture, kindOfSource, simplify, sketchLine, sketchShape } from "./drawings.ts";
 import { NODE, CALLOUT, toneColor } from "./library.ts";
 
@@ -128,20 +128,6 @@ const headOf = (h?: string | null) => (!h ? "none" : h === "arrow" ? "open" : "f
 /** The group a part keeps: Excalidraw nests groups, a work has one level, so the outermost. */
 const groupOf = (e: ExcalidrawElement) => e.groupIds?.at(-1);
 
-/** What of a scene could not come in as it was, since a work has no rotation, no opacity
- * for words, pictures and links, and no mirroring: how many shapes, words and pictures
- * were turned and come in upright, how many words, pictures and links were seen through
- * and come in solid, and how many pictures were flipped and come in the right way round. */
-export interface Adjusted {
-  upright: number;
-  opaque: number;
-  flipped: number;
-}
-/** What an Excalidraw scene becomes: the clip to paste, and what of it was adjusted. */
-export interface Brought {
-  clip: Clip;
-  adjusted: Adjusted;
-}
 /** The parts an Excalidraw scene becomes, as a clip to paste. Pictures come in as the
  * library materials `pictures` maps their files to; one without is left out. Lines and
  * strokes keep their rotation in their points; shapes, words and pictures come in upright.

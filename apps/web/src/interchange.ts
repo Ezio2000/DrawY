@@ -5,6 +5,7 @@ import {
   excalidrawClipboard,
   fromExcalidraw,
   fromFlowchart,
+  fromXmind,
   isFlowchart,
   mermaidBlock,
   picturesFor,
@@ -12,11 +13,13 @@ import {
   readMermaid,
   sequenceBlock,
   sequenceFrom,
+  sheetsOf,
   SeveralDiagrams,
   unexpressed,
   Unexpressed,
   toExcalidraw,
   toMermaid,
+  toXmind,
   type Brought,
   type ExcalidrawElement,
   type ExcalidrawFile,
@@ -28,13 +31,16 @@ import {
 import { api } from "./api.ts";
 import { loadBindings } from "./bindings.ts";
 
-/* Bringing Excalidraw scenes and Mermaid diagrams into a work, and sending a scene out as
- * either: the browser's side of modules/interchange. Reading in uploads a scene's pictures
+/* Bringing Excalidraw scenes, Mermaid diagrams and XMind files into a work, and sending a
+ * scene out as any of them: the browser's side of modules/interchange. Reading in uploads a scene's pictures
  * to the library and lets Mermaid lay a flowchart out; writing out takes the pictures of
  * the parts Excalidraw has no element for from the canvas they are drawn on. */
 
-/** What a person brought in: an Excalidraw scene, or Mermaid source. */
-export type Incoming = { kind: "excalidraw"; text: string } | { kind: "mermaid"; source: string };
+/** What a person brought in: an Excalidraw scene, Mermaid source, or an XMind file. */
+export type Incoming =
+  | { kind: "excalidraw"; text: string }
+  | { kind: "mermaid"; source: string }
+  | { kind: "xmind"; bytes: Uint8Array };
 
 /** What text holds, if it is something to bring in. */
 export function incoming(text: string): Incoming | null {
@@ -42,15 +48,22 @@ export function incoming(text: string): Incoming | null {
   const source = readMermaid(text);
   return source ? { kind: "mermaid", source } : null;
 }
-/** Files that can be brought in, by name: Excalidraw scenes and Mermaid source. */
-export const IMPORTABLE = ".excalidraw,.json,.mmd,.mermaid,.md,.txt";
-export const importable = (file: File) => /\.(excalidraw|json|mmd|mermaid|md|txt)$/i.test(file.name);
+/** Files that can be brought in, by name: Excalidraw scenes, Mermaid source and XMind files. */
+export const IMPORTABLE = ".excalidraw,.json,.mmd,.mermaid,.md,.txt,.xmind";
+export const importable = (file: File) => /\.(excalidraw|json|mmd|mermaid|md|txt|xmind)$/i.test(file.name);
+/** What a file holds, if it is something to bring in: an XMind file by its name, the rest by
+ * what their text says. */
+export async function incomingFile(file: File): Promise<Incoming | null> {
+  if (/\.xmind$/i.test(file.name)) return { kind: "xmind", bytes: new Uint8Array(await file.arrayBuffer()) };
+  return incoming(await file.text());
+}
 
 /** The clip something brought in becomes, its pictures in the library, with how many of
- * what of it was adjusted on the way. Throws when the text is not a scene or a diagram it
+ * what of it was adjusted on the way. Throws when it is not a scene, a diagram or a file it
  * can read. */
 export async function clipOf(what: Incoming): Promise<Brought> {
   await loadBindings();
+  if (what.kind === "xmind") return fromXmind(what.bytes);
   if (what.kind === "excalidraw") {
     const scene = readExcalidraw(what.text)!;
     return fromExcalidraw(scene, await upload(scene.elements, scene.files));
@@ -62,7 +75,7 @@ export async function clipOf(what: Incoming): Promise<Brought> {
     : sequence && !unexpressed(sequence).length
       ? sequenceBlock(sequenceFrom(sequence))
       : mermaidBlock(what.source, await measure(what.source));
-  return { clip, adjusted: { upright: 0, opaque: 0, flipped: 0 } };
+  return { clip, adjusted: {} };
 }
 
 /** The scene's pictures uploaded to the library, by the file each came from. */
@@ -317,5 +330,10 @@ export async function excalidrawOf(work: Work, sceneId: string, canvas?: Element
     }),
   );
   return toExcalidraw(work, sceneId, pictures);
+}
+/** The scene's mind maps as an XMind file, one sheet each; null when it has none. */
+export function xmindOf(work: Work, sceneId: string) {
+  const sheets = sheetsOf(work, sceneId);
+  return sheets.length ? toXmind(sheets) : null;
 }
 export { excalidrawClipboard, SeveralDiagrams, toMermaid };

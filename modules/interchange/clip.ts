@@ -5,6 +5,29 @@ import type { Clip } from "../editing/index.ts";
  * comes in lands as one hand edit through the same checks as any other, takes new ids and
  * the drawings it needs, and is selected in the middle of the view. */
 
+/** What of a file could not come in as it was, counted by kind; a kind not counted had
+ * nothing of it. From Excalidraw, as a work has no rotation, no opacity for words, pictures
+ * and links, and no mirroring: shapes, words and pictures that were turned and come in
+ * upright, words, pictures and links that were seen through and come in solid, and pictures
+ * that were flipped and come in the right way round. From XMind, what a mind map has no
+ * place for: floating topics, relationships, summaries and boundaries left out, and topics
+ * whose notes, labels, markers, pictures or links stay behind. */
+export interface Adjusted {
+  upright?: number;
+  opaque?: number;
+  flipped?: number;
+  floating?: number;
+  relations?: number;
+  summaries?: number;
+  boundaries?: number;
+  extras?: number;
+}
+/** What a file brought in becomes: the clip to paste, and what of it was adjusted. */
+export interface Brought {
+  clip: Clip;
+  adjusted: Adjusted;
+}
+
 /** A clip put together part by part, each id unique within it. */
 export class ClipMaker {
   private modules: Instance[] = [];
