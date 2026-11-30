@@ -1,4 +1,8 @@
+import { readFileSync } from "node:fs";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
+import type { Material } from "@drawy/materials/schema";
+import { useOf } from "../materials/index.ts";
 import { applied, paste, syntaxError } from "../editing/index.ts";
 import { settleData, validateWork } from "../workspace/index.ts";
 import { EditRejected, workEditSchema, type MaterialUse, type Work } from "../contracts/index.ts";
@@ -20,6 +24,10 @@ import {
   toExcalidraw,
   toMermaid,
   SeveralDiagrams,
+  fromXmind,
+  readXmind,
+  sheetsOf,
+  toXmind,
   type ExcalidrawElement,
 } from "./index.ts";
 import type { Clip } from "../editing/index.ts";
@@ -446,5 +454,151 @@ describe("Mermaid", () => {
       'flowchart TD\n  node_1["说 #quot;你好#quot;"]\n  node_2(("end"))\n  node_1 ===|"然后"| node_2\n',
     );
     expect(toMermaid(blank(), "root")).toBeNull();
+  });
+});
+
+describe("XMind", () => {
+  /** The library's mind map as a work takes it, its schema read from the seed. */
+  const mindmap = () => {
+    const seed = JSON.parse(readFileSync(new URL("../../content/seed/drawings.json", import.meta.url), "utf8")) as Material[];
+    return useOf({ ...seed.find((m) => m.id === "mindmap")!, source: "return api.svg('<svg></svg>')" } as Material)!;
+  };
+  const zip = (files: Record<string, string>) => zipSync(Object.fromEntries(Object.entries(files).map(([k, v]) => [k, strToU8(v)])));
+  const topic = (id: string, title: string, attached: unknown[] = [], extra: Record<string, unknown> = {}) => ({
+    id,
+    class: "topic",
+    title,
+    ...(attached.length ? { children: { attached } } : {}),
+    ...extra,
+  });
+
+  it("brings each sheet in as a mind map, as deep as its topics go, and counts what it leaves out", () => {
+    const attached = [
+      topic("a", "目标", [topic("a1", "增长", [topic("a11", "新用户")]), topic("a2", "留存", [], { notes: { plain: { content: "看周留存" } } })]),
+      topic("b", "风险"),
+      // An XMind id that is no item id, or one already taken, gives way to a new one.
+      topic("bad id!", "预算", [topic("a1", "人力")]),
+    ];
+    const brought = fromXmind(
+      zip({
+        "content.json": JSON.stringify([
+          {
+            id: "s1",
+            class: "sheet",
+            title: "画布 1",
+            rootTopic: {
+              ...topic("root", "产品规划"),
+              children: { attached, detached: [topic("f", "随手记")] },
+              summaries: [{ id: "x", range: "(0,1)", topicId: "s" }],
+            },
+            relationships: [{ id: "r", end1Id: "a", end2Id: "b" }],
+          },
+          { id: "s2", class: "sheet", title: "第二张", rootTopic: topic("r2", "复盘", [topic("c", "做得好")]) },
+        ]),
+      }),
+    );
+    expect(brought.adjusted).toEqual({ floating: 1, relations: 1, summaries: 1, boundaries: 0, extras: 1 });
+    const { work } = pasted(blank(), brought.clip, { mindmap: mindmap() });
+    const [first, second] = work.scenes.root.modules;
+    expect(first.drawingId).toBe("mindmap");
+    expect(first.label).toBe("画布 1");
+    expect(first.data).toEqual({
+      center: "产品规划",
+      branches: [
+        {
+          id: "a",
+          label: "目标",
+          children: [
+            { id: "a1", label: "增长", children: [{ id: "a11", label: "新用户" }] },
+            { id: "a2", label: "留存" },
+          ],
+        },
+        { id: "b", label: "风险" },
+        { id: "t6", label: "预算", children: [{ id: "t7", label: "人力" }] },
+      ],
+    });
+    // Sheets sit side by side, each named by its title where it differs from its centre.
+    expect(second.bounds.x).toBeGreaterThan(first.bounds.x + first.bounds.width);
+    expect(second.label).toBe("第二张");
+  });
+
+  it("reads XMind 8's content.xml", () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<xmap-content xmlns="urn:xmind:xmap:xmlns:content:2.0" xmlns:xhtml="http://www.w3.org/1999/xhtml" xmlns:xlink="http://www.w3.org/1999/xlink" version="2.0">
+  <sheet id="s1">
+    <topic id="root" structure-class="org.xmind.ui.logic.right">
+      <title>旅行 &amp; 计划</title>
+      <children>
+        <topics type="attached">
+          <topic id="a"><title>行程</title>
+            <children><topics type="attached"><topic id="a1" xlink:href="https://example.com"><title><![CDATA[第 1 天 <东京>]]></title></topic></topics></children>
+          </topic>
+          <topic id="b"><title>预算</title><marker-refs><marker-ref marker-id="priority-1"/></marker-refs></topic>
+        </topics>
+        <topics type="detached"><topic id="f"><title>备忘</title></topic></topics>
+      </children>
+      <boundaries><boundary id="bd" range="(0,1)"/></boundaries>
+    </topic>
+    <relationships><relationship id="r" end1="a" end2="b"/></relationships>
+    <title>画布 1</title>
+  </sheet>
+</xmap-content>`;
+    const { sheets, left } = readXmind(zip({ "content.xml": xml, "META-INF/manifest.xml": "<manifest/>" }));
+    expect(sheets).toEqual([
+      {
+        title: "画布 1",
+        root: {
+          id: "root",
+          title: "旅行 & 计划",
+          children: [
+            { id: "a", title: "行程", children: [{ id: "a1", title: "第 1 天 <东京>", children: [] }] },
+            { id: "b", title: "预算", children: [] },
+          ],
+        },
+      },
+    ]);
+    expect(left).toEqual({ floating: 1, relations: 1, summaries: 0, boundaries: 1, extras: 2 });
+    expect(() => readXmind(strToU8("not a zip"))).toThrow();
+    expect(() => readXmind(zip({ "a.txt": "x" }))).toThrow();
+  });
+
+  it("writes a scene's mind maps out as the sheets of one file both XMind versions read back", () => {
+    const work = blank();
+    work.materials.mindmap = mindmap();
+    work.scenes.root.modules = [
+      {
+        id: "later",
+        bounds: { x: 0, y: 600, width: 760, height: 380 },
+        drawingId: "mindmap",
+        data: { center: "复盘", branches: ["做得好"] },
+      },
+      {
+        id: "map",
+        label: "规划",
+        bounds: { x: 0, y: 0, width: 760, height: 380 },
+        drawingId: "mindmap",
+        data: {
+          center: "产品 <规划>",
+          branches: [{ id: "a", label: "目标", children: [{ id: "a1", label: "增长 & 留存", children: [{ id: "a11", label: "新用户" }] }] }],
+        },
+      },
+      { id: "note", bounds: { x: 900, y: 0, width: 100, height: 40 }, drawingId: "label", data: { text: "旁注" } },
+    ];
+    const sheets = sheetsOf(work, "root");
+    expect(sheets.map((s) => s.title)).toEqual(["规划", "复盘"]);
+    const file = toXmind(sheets);
+    const files = unzipSync(file);
+    expect(Object.keys(files).sort()).toEqual(["META-INF/manifest.xml", "content.json", "content.xml", "manifest.json", "metadata.json"]);
+    const read = readXmind(file);
+    expect(read.sheets[0].root).toEqual({
+      id: "drawy-2",
+      title: "产品 <规划>",
+      children: [{ id: "a", title: "目标", children: [{ id: "a1", title: "增长 & 留存", children: [{ id: "a11", title: "新用户", children: [] }] }] }],
+    });
+    // XMind 8 reads content.xml, which says the same.
+    const { "content.json": _, ...legacy } = files;
+    expect(readXmind(zipSync(legacy)).sheets).toEqual(read.sheets);
+    expect(read.sheets[1]).toMatchObject({ title: "复盘", root: { title: "复盘", children: [{ title: "做得好", children: [] }] } });
+    expect(sheetsOf(blank(), "root")).toEqual([]);
   });
 });

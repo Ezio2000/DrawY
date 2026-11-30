@@ -5,10 +5,10 @@ import { Dialog } from "./ui/dialogs.tsx";
 import { Spinner } from "./ui/primitives.tsx";
 import { cx } from "./cx.ts";
 import { useT } from "./i18n.tsx";
-import { clipOf, IMPORTABLE, incoming } from "./interchange.ts";
+import { clipOf, IMPORTABLE, incoming, incomingFile, type Incoming } from "./interchange.ts";
 
-/** Bringing a Mermaid diagram or an Excalidraw scene into the scene: pasted into a box, or
- * read from a file. What comes in is placed in the middle of the view and selected. */
+/** Bringing a Mermaid diagram, an Excalidraw scene or an XMind file into the scene: pasted
+ * into a box, or read from a file. What comes in is placed in the middle of the view and selected. */
 export function BringDialog({
   bring,
   close,
@@ -22,8 +22,7 @@ export function BringDialog({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const file = useRef<HTMLInputElement>(null);
-  const take = async (source: string) => {
-    const what = incoming(source);
+  const take = async (what: Incoming | null) => {
     if (!what) return setError(b.unknown);
     setBusy(true);
     setError("");
@@ -54,18 +53,19 @@ export function BringDialog({
             onChange={async (e) => {
               const f = e.target.files?.[0];
               e.target.value = "";
-              if (f) {
-                const source = await f.text();
-                setText(source.length > 20000 ? "" : source);
-                await take(source);
-              }
+              if (!f) return;
+              const what = await incomingFile(f);
+              // A file of text stays in the box to change, unless it is long; an XMind file is not text.
+              const source = what?.kind === "mermaid" ? what.source : what?.kind === "excalidraw" ? what.text : "";
+              setText(source.length > 20000 ? "" : source);
+              await take(what);
             }}
           />
           <button className={cx("secondary")} disabled={busy} onClick={() => file.current?.click()}>
             <FileUp size={15} />
             {b.open}
           </button>
-          <button className={cx("primary")} disabled={busy || !text.trim()} onClick={() => void take(text)}>
+          <button className={cx("primary")} disabled={busy || !text.trim()} onClick={() => void take(incoming(text))}>
             {busy && <Spinner size={14} />}
             {b.submit}
           </button>
@@ -82,7 +82,7 @@ export function BringDialog({
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             e.stopPropagation();
-            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void take(text);
+            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void take(incoming(text));
           }}
         />
       </label>

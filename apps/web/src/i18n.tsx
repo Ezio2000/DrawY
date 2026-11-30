@@ -3,6 +3,7 @@ import { Globe } from "./ui/brand/icons.tsx";
 import { browserLocale, langOf, useLocale, type Locale } from "./ui/locale.tsx";
 import { cx } from "./cx.ts";
 import { store, stored } from "./storage.ts";
+import type { Adjusted } from "../../../modules/interchange/index.ts";
 
 /* The interface's words in Chinese and English. Chinese is the reference: English must
  * say everything Chinese says, which the type checks. Words that depend on a number or a
@@ -310,7 +311,7 @@ const zh = {
     blank: "这里还空着",
     start: {
       draw: "开始画",
-      bring: "导入 Mermaid / Excalidraw",
+      bring: "导入 Mermaid / Excalidraw / XMind",
       editing: "用左边的工具开始画，也可以直接粘贴 Mermaid 代码或 Excalidraw 内容",
     },
     zoomIn: "放大",
@@ -499,7 +500,7 @@ const zh = {
       erase: "橡皮",
       picture: "图片",
       drawing: "图库",
-      bring: "导入 Mermaid 或 Excalidraw",
+      bring: "导入 Mermaid、Excalidraw 或 XMind",
     },
     // The names of the drawings a work makes for itself when drawn on by hand or brought into.
     made: {
@@ -510,19 +511,29 @@ const zh = {
     } as Record<string, string>,
     bring: {
       title: "导入",
-      heading: "导入 Mermaid 或 Excalidraw",
-      hint: "粘贴 Mermaid 代码或 Excalidraw 内容，也可以打开 .excalidraw / .mmd 文件。流程图会变成可以单独拖动、改字的方框和连线，时序图会变成可以逐条改的参与者和消息（用到它画不了的写法时整幅放入），其他 Mermaid 图整幅放入、代码随时可改；Excalidraw 的形状保留手绘的样子。",
+      heading: "导入 Mermaid、Excalidraw 或 XMind",
+      hint: "粘贴 Mermaid 代码或 Excalidraw 内容，也可以打开 .excalidraw / .mmd / .xmind 文件。XMind 的每张画布会变成一张可以逐条改的思维导图。流程图会变成可以单独拖动、改字的方框和连线，时序图会变成可以逐条改的参与者和消息（用到它画不了的写法时整幅放入），其他 Mermaid 图整幅放入、代码随时可改；Excalidraw 的形状保留手绘的样子。",
       placeholder: "flowchart LR\n  A[想法] --> B{可行吗?}\n  B -->|是| C[动手画]\n  B -->|否| A",
       open: "打开文件…",
       submit: "导入",
-      unknown: "这既不是 Mermaid 代码，也不是 Excalidraw 内容",
+      unknown: "这不是 Mermaid 代码、Excalidraw 内容或 XMind 文件",
       broken: (why: string) => `读不懂这段内容：${why}`,
       empty: "里面没有可以导入的东西",
-      adjusted: ({ upright, opaque, flipped }: { upright: number; opaque: number; flipped: number }) =>
+      adjusted: ({ upright, opaque, flipped, floating, relations, summaries, boundaries, extras }: Adjusted) =>
         `已导入。${[
           upright && `原图里有 ${upright} 个元素是旋转的，DrawY 不支持旋转，已按正向摆放`,
           opaque && `${opaque} 个半透明的文字、图片或连线已按不透明放入，它们在 DrawY 里不能调透明度`,
           flipped && `${flipped} 张翻转过的图片已按原方向放入，DrawY 不支持翻转图片`,
+          (floating || relations || summaries || boundaries) &&
+            `XMind 里的${[
+              floating && `自由主题（${floating} 个）`,
+              relations && `联系线（${relations} 条）`,
+              summaries && `概要（${summaries} 个）`,
+              boundaries && `外框（${boundaries} 个）`,
+            ]
+              .filter(Boolean)
+              .join("、")}在思维导图里没有对应的画法，没有导入`,
+          extras && `${extras} 个主题上的备注、标签、图标、图片或链接没有带过来`,
         ]
           .filter(Boolean)
           .join("；")}`,
@@ -569,7 +580,7 @@ const zh = {
         "双击文字直接改字，双击图片换一张；双击空白处在那里添加文字。",
         "把图片文件或图库里的图直接拖到画布上。",
         "画笔随手画线，可以连续画；箭头从一个元素画到另一个元素就是连线，画在空白处是一支独立的箭头；橡皮擦过的东西松手后删除。",
-        "粘贴或拖入 Mermaid 代码、Excalidraw 内容或 .excalidraw 文件即可导入；导出菜单里可以存成 Excalidraw 文件或复制 Mermaid 代码。",
+        "粘贴或拖入 Mermaid 代码、Excalidraw 内容或 .excalidraw / .xmind 文件即可导入；导出菜单里可以存成 Excalidraw 或 XMind 文件，或复制 Mermaid 代码。",
         "右键打开菜单；按住空格或用中键拖动来平移，按住 ⌘/Ctrl 滚动来缩放。",
         "面板里 X、Y、宽、高前面的字母可以左右拖动来调整数值。",
       ],
@@ -1075,6 +1086,8 @@ const zh = {
     copiedMermaid: "Mermaid 代码已复制",
     noMermaid: "这个场景里没有可以写成 Mermaid 的方框和连线",
     severalMermaid: (n: number) => `这个场景里有 ${n} 张 Mermaid 图，一份 Mermaid 代码只能放一张；把其他的移到别的场景再导出`,
+    xmind: "XMind 文件",
+    noXmind: "这个场景里没有思维导图，XMind 文件只能装思维导图",
   },
   phone: {
     back: "回到首页",
@@ -1834,7 +1847,7 @@ const en: Words = {
     blank: "Nothing here yet",
     start: {
       draw: "Start drawing",
-      bring: "Import Mermaid / Excalidraw",
+      bring: "Import Mermaid / Excalidraw / XMind",
       editing: "Start with the tools on the left, or paste Mermaid code or Excalidraw content",
     },
     zoomIn: "Zoom in",
@@ -2022,7 +2035,7 @@ const en: Words = {
       erase: "Eraser",
       picture: "Picture",
       drawing: "Diagram library",
-      bring: "Import Mermaid or Excalidraw",
+      bring: "Import Mermaid, Excalidraw or XMind",
     },
     made: {
       "sketch-line": "Hand-drawn line",
@@ -2032,15 +2045,15 @@ const en: Words = {
     } as Record<string, string>,
     bring: {
       title: "Import",
-      heading: "Import Mermaid or Excalidraw",
-      hint: "Paste Mermaid code or Excalidraw content, or open a .excalidraw / .mmd file. Flowcharts become editable boxes and links, sequence diagrams become editable participants and messages (or import whole if they use unsupported syntax), other Mermaid diagrams import whole with editable code, and Excalidraw shapes keep their hand-drawn look.",
+      heading: "Import Mermaid, Excalidraw or XMind",
+      hint: "Paste Mermaid code or Excalidraw content, or open a .excalidraw / .mmd / .xmind file. Each XMind sheet becomes a mind map you can edit point by point. Flowcharts become editable boxes and links, sequence diagrams become editable participants and messages (or import whole if they use unsupported syntax), other Mermaid diagrams import whole with editable code, and Excalidraw shapes keep their hand-drawn look.",
       placeholder: "flowchart LR\n  A[Idea] --> B{Will it work?}\n  B -->|Yes| C[Draw it]\n  B -->|No| A",
       open: "Open a file…",
       submit: "Import",
-      unknown: "This is neither Mermaid code nor Excalidraw content",
+      unknown: "This is not Mermaid code, Excalidraw content or an XMind file",
       broken: (why: string) => `Could not read it: ${why}`,
       empty: "There is nothing in it to import",
-      adjusted: ({ upright, opaque, flipped }: { upright: number; opaque: number; flipped: number }) =>
+      adjusted: ({ upright, opaque, flipped, floating, relations, summaries, boundaries, extras }: Adjusted) =>
         `Imported. ${[
           upright &&
             `${upright} ${upright === 1 ? "element was" : "elements were"} rotated in the original; DrawY doesn't rotate parts, so they are set upright`,
@@ -2048,6 +2061,17 @@ const en: Words = {
             `${opaque} see-through ${opaque === 1 ? "text, picture or link came" : "texts, pictures or links came"} in solid, as DrawY can't make those see-through`,
           flipped &&
             `${flipped} flipped ${flipped === 1 ? "picture came" : "pictures came"} in the right way round, as DrawY doesn't mirror pictures`,
+          (floating || relations || summaries || boundaries) &&
+            `A mind map has no ${[
+              floating && `floating topics (${floating})`,
+              relations && `relationships (${relations})`,
+              summaries && `summaries (${summaries})`,
+              boundaries && `boundaries (${boundaries})`,
+            ]
+              .filter(Boolean)
+              .join(", ")}, so they were left out`,
+          extras &&
+            `Notes, labels, markers, pictures or links on ${extras} ${extras === 1 ? "topic were" : "topics were"} left behind`,
         ]
           .filter(Boolean)
           .join(". ")}`,
@@ -2094,7 +2118,7 @@ const en: Words = {
         "Double-click words to retype them, or a picture to swap it; double-click the paper to put words there.",
         "Drop picture files, or drawings from the tray, straight onto the canvas.",
         "The pen draws freehand, one line after another; an arrow drawn from one part onto another links them, and drawn anywhere else it stands on its own; whatever the eraser goes over is deleted when you let go.",
-        "Paste or drop Mermaid code, Excalidraw content or a .excalidraw file to bring it in; the export menu saves an Excalidraw file or copies Mermaid code.",
+        "Paste or drop Mermaid code, Excalidraw content or a .excalidraw or .xmind file to bring it in; the export menu saves an Excalidraw or XMind file or copies Mermaid code.",
         "Right-click for a menu; hold Space or drag with the middle button to pan, and scroll with ⌘/Ctrl to zoom.",
         "In the panel, drag the letters before X, Y, W and H sideways to change them.",
       ],
@@ -2593,6 +2617,8 @@ const en: Words = {
     noMermaid: "This scene has no boxes and links to write as Mermaid",
     severalMermaid: (n: number) =>
       `This scene has ${n} Mermaid diagrams, and one Mermaid source holds only one; move the others to another scene, then export`,
+    xmind: "XMind file",
+    noXmind: "This scene has no mind map, and an XMind file holds only mind maps",
   },
   phone: {
     back: "Back to home",
