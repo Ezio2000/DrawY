@@ -1426,3 +1426,175 @@ it("edits long words its drawing does not declare in the content panel", async (
   await page.getByRole("tab", { name: "Content", exact: true }).click();
   await expect.poll(() => page.locator("[data-side-body] textarea").evaluateAll((els) => els.some((t) => (t as HTMLTextAreaElement).value.startsWith("A long note.")))).toBe(true);
 });
+
+/** The mind map of a scene, as saved: its box, and its topics as an outline. */
+const mindmapOf = async (id: string) => {
+  const m = (await rootOf(id)).modules.find((x: { drawingId: string }) => x.drawingId === "mindmap");
+  type Topic = { label: string; children?: Topic[] };
+  const lines: string[] = [];
+  const walk = (t: Topic, depth: number) => {
+    lines.push("  ".repeat(depth) + t.label);
+    for (const c of t.children ?? []) walk(c, depth + 1);
+  };
+  for (const b of (m?.data.branches ?? []) as Topic[]) walk(b, 0);
+  return { bounds: m?.bounds as { x: number; y: number; width: number; height: number }, outline: lines };
+};
+
+it("writes a mind map from the keyboard as in XMind: Tab under, Enter beside, typed straight away; it grows to hold its topics, and a topic drags to another branch", async () => {
+  const w = await api("/works", "POST", { title: "Cases" });
+  await api(`/works/${w.id}/edits`, "POST", {
+    baseRevision: w.revision,
+    edit: {
+      materials: ["mindmap"],
+      modules: [{ id: "map", drawingId: "mindmap", bounds: [0, 0, 760, 380], data: { center: "Login", branches: [{ id: "ok", label: "Valid" }, { id: "bad", label: "Invalid" }] } }],
+    },
+  });
+  await page.goto(base + "/a/" + w.id);
+  await page.waitForFunction(() => [...document.querySelectorAll("*")].some((e) => e.shadowRoot?.textContent?.includes("Valid")));
+  await settled();
+  await page.getByRole("button", { name: "Edit by hand", exact: true }).click();
+  await settled();
+  // The centre selected inside the map: Tab makes a branch, typed into at once; Tab while
+  // typing goes under it, Enter ends the words and Enter again makes the next beside it.
+  const centre = await wordsAt("Login");
+  await page.mouse.click(centre.cx, centre.cy);
+  await page.mouse.click(centre.cx, centre.cy);
+  await settled();
+  await page.keyboard.press("Tab");
+  await page.keyboard.type("Locked");
+  await page.keyboard.press("Tab");
+  await page.keyboard.type("Five wrong tries");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Unlock by mail");
+  await page.keyboard.press("Enter");
+  await expect
+    .poll(async () => (await mindmapOf(w.id)).outline, { timeout: 15_000 })
+    .toEqual(["Valid", "Invalid", "Locked", "  Five wrong tries", "  Unlock by mail"]);
+  // The arrows go round the tree as it is drawn: this branch is on the left, so its points
+  // are to its left and Right goes back up to it.
+  await page.keyboard.press("ArrowRight");
+  expect(await page.locator("[data-part-crumbs]").innerText()).toMatch(/Locked$/);
+  // Twenty points under a branch: the map grows to hold them, around where its centre was.
+  const valid = await wordsAt("Valid");
+  await page.mouse.click(valid.cx, valid.cy);
+  await settled();
+  await page.keyboard.press("Tab");
+  await page.keyboard.type("P1");
+  for (let n = 2; n <= 20; n++) {
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("P" + n);
+  }
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await mindmapOf(w.id)).outline.filter((l) => /^ {2}P\d+$/.test(l)).length, { timeout: 20_000 }).toBe(20);
+  await expect.poll(async () => (await mindmapOf(w.id)).bounds.height, { timeout: 10_000 }).toBeGreaterThan(380);
+  const grown = (await mindmapOf(w.id)).bounds;
+  expect(grown.y + grown.height / 2).toBeCloseTo(190, 0);
+  // A topic dragged to the head of another branch's points goes there, and Mod+Z takes it back.
+  await settled();
+  const mail = await wordsAt("Unlock by mail");
+  await page.mouse.click(mail.cx, mail.cy);
+  await settled();
+  const r = await page.evaluate(() => {
+    for (const host of document.querySelectorAll("[data-module-id]")) {
+      const el = [...host.shadowRoot!.querySelectorAll("text")].find((e) => e.textContent?.trim() === "P1");
+      if (el) return el.getBoundingClientRect().toJSON() as DOMRect;
+    }
+    throw Error("no P1");
+  });
+  // Pressed again past a double click's time, it is dragged rather than retyped.
+  await page.waitForTimeout(600);
+  await page.mouse.move(mail.cx, mail.cy);
+  await page.mouse.down();
+  for (let i = 1; i <= 10; i++) await page.mouse.move(mail.cx + (r.left + 4 - mail.cx) * (i / 10), mail.cy + (r.top - 6 - mail.cy) * (i / 10));
+  await page.mouse.up();
+  await expect.poll(async () => (await mindmapOf(w.id)).outline.slice(0, 3), { timeout: 10_000 }).toEqual(["Valid", "  Unlock by mail", "  P1"]);
+  await settled();
+  await page.keyboard.press("Meta+z");
+  await expect.poll(async () => (await mindmapOf(w.id)).outline.slice(-2), { timeout: 10_000 }).toEqual(["  Five wrong tries", "  Unlock by mail"]);
+});
+
+it("folds a mind map topic by its mark or Mod+/, opens it to add under it, takes pasted lines as topics, and gives a topic a priority from the bar", async () => {
+  const w = await api("/works", "POST", { title: "Folds" });
+  await api(`/works/${w.id}/edits`, "POST", {
+    baseRevision: w.revision,
+    edit: {
+      materials: ["mindmap"],
+      modules: [
+        {
+          id: "map",
+          drawingId: "mindmap",
+          bounds: [0, 0, 760, 380],
+          data: { center: "Login", branches: [{ id: "ok", label: "Valid", children: [{ id: "p1", label: "Fast path" }, { id: "p2", label: "Slow path" }] }, { id: "bad", label: "Invalid" }] },
+        },
+      ],
+    },
+  });
+  type Topic = { id: string; label: string; collapsed?: boolean; priority?: string; children?: Topic[] };
+  const branches = async () => (await rootOf(w.id)).modules[0].data.branches as Topic[];
+  const drawn = (text: string) =>
+    page.evaluate((text) => [...document.querySelectorAll("[data-module-id]")].some((h) => [...h.shadowRoot!.querySelectorAll("text")].some((t) => t.textContent === text)), text);
+  await page.goto(base + "/a/" + w.id);
+  await page.waitForFunction(() => [...document.querySelectorAll("*")].some((e) => e.shadowRoot?.textContent?.includes("Valid")));
+  await settled();
+  await page.getByRole("button", { name: "Edit by hand", exact: true }).click();
+  await settled();
+  const valid = await wordsAt("Valid");
+  await page.mouse.click(valid.cx, valid.cy);
+  await page.mouse.click(valid.cx, valid.cy);
+  await settled();
+  // Mod+/ folds the topic: its points are hidden behind their count, and come back.
+  await page.keyboard.press("Meta+Slash");
+  await expect.poll(async () => (await branches())[0].collapsed, { timeout: 10_000 }).toBe(true);
+  await expect.poll(() => drawn("Fast path")).toBe(false);
+  expect(await drawn("2")).toBe(true);
+  // Its mark, beside the topic while the map is selected, opens it.
+  const mark = await page.evaluate((at) => {
+    const marks = [...document.querySelectorAll<HTMLElement>("[data-edit-toggle]")].filter((m) => m.style.display !== "none");
+    const near = marks
+      .map((m) => {
+        const r = m.getBoundingClientRect();
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+      })
+      .sort((a, b) => Math.hypot(a.x - at.cx, a.y - at.cy) - Math.hypot(b.x - at.cx, b.y - at.cy));
+    return near[0];
+  }, valid);
+  await page.mouse.click(mark.x, mark.y);
+  await expect.poll(async () => (await branches())[0].collapsed, { timeout: 10_000 }).toBe(false);
+  await expect.poll(() => drawn("Fast path")).toBe(true);
+  // Folded again, Tab adds a point under it and opens it in the same step.
+  const again = await wordsAt("Valid");
+  await page.mouse.click(again.cx, again.cy);
+  await settled();
+  await page.keyboard.press("Meta+Slash");
+  await expect.poll(async () => (await branches())[0].collapsed, { timeout: 10_000 }).toBe(true);
+  await settled();
+  await page.keyboard.press("Tab");
+  await page.keyboard.type("Remember me");
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await branches())[0].children!.map((c) => c.label), { timeout: 10_000 }).toEqual(["Fast path", "Slow path", "Remember me"]);
+  expect((await branches())[0].collapsed).toBe(false);
+  // Lines pasted on a topic become topics under it, nested as they are indented.
+  const invalid = await wordsAt("Invalid");
+  await page.mouse.click(invalid.cx, invalid.cy);
+  await settled();
+  await page.evaluate(() => {
+    const data = new DataTransfer();
+    data.setData("text/plain", "- Wrong password\n    - Locked after five\n- Unknown user");
+    document.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true }));
+  });
+  await expect
+    .poll(async () => (await branches())[1].children?.map((c) => [c.label, (c.children ?? []).map((x) => x.label)]), { timeout: 10_000 })
+    .toEqual([["Wrong password", ["Locked after five"]], ["Unknown user", []]]);
+  // A topic's priority from the bar beside it.
+  await settled();
+  const wrong = await wordsAt("Wrong password");
+  await page.mouse.click(wrong.cx, wrong.cy);
+  await settled();
+  const bar = page.getByRole("toolbar", { name: "The selection's look" });
+  await bar.getByRole("button", { name: "Priority", exact: true }).click();
+  await page.getByRole("menuitemradio", { name: "P0", exact: true }).click();
+  await expect.poll(async () => (await branches())[1].children![0].priority, { timeout: 10_000 }).toBe("p0");
+  await expect.poll(() => drawn("P0")).toBe(true);
+});

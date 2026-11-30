@@ -30,6 +30,12 @@ import {
   retarget,
   setAt,
   trailOf,
+  childrenOf,
+  moveItemTo,
+  outlineOf,
+  pasteOutline,
+  wordsFor,
+  wordsOf,
 } from "./index.ts";
 
 /* The problems found running the editor by hand, each held to what fixing it must do. */
@@ -286,6 +292,60 @@ describe("structure edited on the canvas", () => {
     const outer = outdentItem(indented, "root", "h", inner.path)!;
     expect(kids(applied(indented, outer.edit)).map((c) => c.id)).toEqual(kids(tree).map((c) => c.id));
     expect(indentItem(tree, "root", "h", `root.children.#${first.id}`)).toBeNull();
+  });
+  it("moves a topic of a mind map to another branch, at any level, never under itself", () => {
+    const { material, example } = curated("mindmap");
+    const work = blank();
+    work.materials.mindmap = material;
+    work.scenes.root.modules = [{ ...box("map", { x: 0, y: 0, width: 760, height: 380 }, "mindmap"), data: structuredClone(example) }];
+    type Topic = { id: string; label: string; children?: Topic[] };
+    const branches = (w: Work) => (w.scenes.root.modules[0].data as { branches: Topic[] }).branches;
+    const m = work.scenes.root.modules[0];
+    // The first branch's first point, with points of its own, goes after the second branch's first.
+    const [concept, method] = branches(work);
+    const point = concept.children![0];
+    const moved = moveItemTo(work, "root", "map", `branches.#${concept.id}.children`, point.id, `branches.#${method.id}.children`, 1)!;
+    const after = applied(work, moved.edit);
+    expect(branches(after)[0].children!.map((c) => c.id)).toEqual(concept.children!.slice(1).map((c) => c.id));
+    expect(branches(after)[1].children!.map((c) => c.id)).toEqual([method.children![0].id, point.id, ...method.children!.slice(1).map((c) => c.id)]);
+    expect(branches(after)[1].children![1]).toEqual(point);
+    expect(moved.path).toBe(`branches.#${method.id}.children.#${point.id}`);
+    // Up to be a branch of its own, and down under a leaf.
+    const up = moveItemTo(after, "root", "map", `branches.#${method.id}.children`, point.id, "branches", 0)!;
+    expect(branches(applied(after, up.edit))[0].id).toBe(point.id);
+    const leaf = method.children![0];
+    const down = moveItemTo(after, "root", "map", `branches.#${method.id}.children`, point.id, `branches.#${method.id}.children.#${leaf.id}.children`, 0)!;
+    expect(branches(applied(after, down.edit))[1].children![0].children![0].id).toBe(point.id);
+    // An id the other list already has gives way to a new one.
+    const twin = structuredClone(work);
+    const twins = branches(twin);
+    twins[1].children![0].id = point.id;
+    const clashed = moveItemTo(twin, "root", "map", `branches.#${concept.id}.children`, point.id, `branches.#${method.id}.children`, 0)!;
+    const ids = branches(applied(twin, clashed.edit))[1].children!.map((c) => c.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(clashed.path).toBe(`branches.#${method.id}.children.#${ids[0]}`);
+    expect(branches(applied(twin, clashed.edit))[1].children![0].label).toBe(point.label);
+    // Lines pasted under a topic become topics under it, nested by their indent, bullets off.
+    expect(outlineOf("- 登录\n\t1. 正确密码\n\t2. 错误密码\n        锁定\n\n* 注册")).toEqual([
+      { words: "登录", children: [{ words: "正确密码", children: [] }, { words: "错误密码", children: [{ words: "锁定", children: [] }] }] },
+      { words: "注册", children: [] },
+    ]);
+    const pasted = pasteOutline(work, "root", "map", `branches.#${method.id}.children`, "估算误差\n  量级\n复核")!;
+    expect(pasted.count).toBe(3);
+    const got = branches(applied(work, pasted.edit))[1].children!;
+    expect(got.slice(-2).map((c) => [c.label, (c.children ?? []).map((x) => x.label)])).toEqual([["估算误差", ["量级"]], ["复核", []]]);
+    expect(new Set(got.map((c) => c.id)).size).toBe(got.length);
+    expect(pasteOutline(work, "root", "map", `branches.#${method.id}.children`, "  \n")).toBeNull();
+    // Not under itself.
+    expect(() => moveItemTo(work, "root", "map", "branches", concept.id, `branches.#${concept.id}.children`, 0)).toThrow();
+    expect(() => moveItemTo(work, "root", "map", "branches", concept.id, `branches.#${concept.id}.children.#${point.id}.children`, 0)).toThrow();
+    // What Tab adds to and what a new topic shows: a topic's children, its words.
+    expect(childrenOf(work, m, `branches.#${concept.id}`)).toBe(`branches.#${concept.id}.children`);
+    expect(childrenOf(work, m, "center")).toBeUndefined();
+    expect(wordsFor(work, m, `branches.#${concept.id}.children`, "输入文字")).toEqual({ label: "输入文字" });
+    expect(wordsOf(work, m, `branches.#${concept.id}.children.#${point.id}`)).toBe(`branches.#${concept.id}.children.#${point.id}.label`);
+    // The way to a topic reads as the topics it is under.
+    expect(trailOf(work, m, `branches.#${concept.id}.children.#${point.id}`).map((s) => s.named)).toEqual([concept.label, point.label]);
   });
   it("reads a Mermaid sequence diagram as the drawing's data and writes it back, keeping ids", () => {
     const read = {

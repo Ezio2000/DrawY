@@ -35,6 +35,8 @@ export interface View {
   /** Brings these modules into view where they are not, moving the view no further than
    * it takes: what a person has just made should not be left off the screen. */
   reveal?(ids: string[]): void;
+  /** The size a module's drawing needs to show its data without crowding it, if it said. */
+  needs?(id: string): { width: number; height: number } | undefined;
 }
 
 /** Why the session refused or could not do something. It names the reason; how to say

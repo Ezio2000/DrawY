@@ -11,7 +11,7 @@ import type { Clip } from "../editing/index.ts";
  * upright, words, pictures and links that were seen through and come in solid, and pictures
  * that were flipped and come in the right way round. From XMind, what a mind map has no
  * place for: floating topics, relationships, summaries and boundaries left out, and topics
- * whose notes, labels, markers, pictures or links stay behind. */
+ * whose labels, markers other than priority, pictures or links stay behind. */
 export interface Adjusted {
   upright?: number;
   opaque?: number;

@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import type { Material } from "@drawy/materials/schema";
-import type { Pointed } from "../../../modules/canvas/index.ts";
 import { shownName, versionOf, type Link, type LinkEnd, type Target, type Work } from "../../../modules/contracts/index.ts";
 import { fieldsOf, removeParts, replace, setAt, setData } from "../../../modules/editing/index.ts";
 import { EXPLAIN_FOR } from "./feedback.ts";
 import { useT, type Words as Dictionary } from "./i18n.tsx";
 import { useSelect } from "./session/store.ts";
 import type { Ask, Snapshot } from "./session/work.ts";
+import type { Retyped } from "./Editor.tsx";
 import type { ShellProps } from "./shell.ts";
 
 const BUILTIN_DRAWING_EN: Record<string, string> = {
@@ -114,7 +114,7 @@ export function useWorkPage({
   // being changed where they are drawn.
   const [dismissed, setDismissed] = useState("");
   const [detailId, setDetail] = useState<string>();
-  const [retyping, setRetyping] = useState<Extract<Pointed, { kind: "text" }>>();
+  const [retyping, setRetyping] = useState<Retyped>();
   const { sceneId, runId, earlier } = useSelect(session, (s) => ({
     sceneId: s.sceneId,
     runId: s.run?.id,

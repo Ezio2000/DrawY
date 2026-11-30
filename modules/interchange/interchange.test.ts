@@ -472,10 +472,11 @@ describe("XMind", () => {
     ...extra,
   });
 
-  it("brings each sheet in as a mind map, as deep as its topics go, and counts what it leaves out", () => {
+  it("brings each sheet in as a mind map, as deep as its topics go, with priorities, notes and folds, and counts what it leaves out", () => {
     const attached = [
-      topic("a", "目标", [topic("a1", "增长", [topic("a11", "新用户")]), topic("a2", "留存", [], { notes: { plain: { content: "看周留存" } } })]),
-      topic("b", "风险"),
+      topic("a", "目标", [topic("a1", "增长", [topic("a11", "新用户", [], { labels: ["拉新"] })]), topic("a2", "留存", [], { notes: { plain: { content: "看周留存" } } })], { branch: "folded" }),
+      // A priority marker is kept, a flag is not; a leaf has nothing to fold.
+      topic("b", "风险", [], { markers: [{ markerId: "priority-1" }, { markerId: "flag-red" }], branch: "folded" }),
       // An XMind id that is no item id, or one already taken, gives way to a new one.
       topic("bad id!", "预算", [topic("a1", "人力")]),
     ];
@@ -497,7 +498,7 @@ describe("XMind", () => {
         ]),
       }),
     );
-    expect(brought.adjusted).toEqual({ floating: 1, relations: 1, summaries: 1, boundaries: 0, extras: 1 });
+    expect(brought.adjusted).toEqual({ floating: 1, relations: 1, summaries: 1, boundaries: 0, extras: 2 });
     const { work } = pasted(blank(), brought.clip, { mindmap: mindmap() });
     const [first, second] = work.scenes.root.modules;
     expect(first.drawingId).toBe("mindmap");
@@ -508,12 +509,13 @@ describe("XMind", () => {
         {
           id: "a",
           label: "目标",
+          collapsed: true,
           children: [
             { id: "a1", label: "增长", children: [{ id: "a11", label: "新用户" }] },
-            { id: "a2", label: "留存" },
+            { id: "a2", label: "留存", note: "看周留存" },
           ],
         },
-        { id: "b", label: "风险" },
+        { id: "b", label: "风险", priority: "p0" },
         { id: "t6", label: "预算", children: [{ id: "t7", label: "人力" }] },
       ],
     });
@@ -530,7 +532,7 @@ describe("XMind", () => {
       <title>旅行 &amp; 计划</title>
       <children>
         <topics type="attached">
-          <topic id="a"><title>行程</title>
+          <topic id="a" branch="folded"><title>行程</title><notes><plain>带护照</plain><html><xhtml:p>带护照</xhtml:p></html></notes>
             <children><topics type="attached"><topic id="a1" xlink:href="https://example.com"><title><![CDATA[第 1 天 <东京>]]></title></topic></topics></children>
           </topic>
           <topic id="b"><title>预算</title><marker-refs><marker-ref marker-id="priority-1"/></marker-refs></topic>
@@ -551,13 +553,13 @@ describe("XMind", () => {
           id: "root",
           title: "旅行 & 计划",
           children: [
-            { id: "a", title: "行程", children: [{ id: "a1", title: "第 1 天 <东京>", children: [] }] },
-            { id: "b", title: "预算", children: [] },
+            { id: "a", title: "行程", note: "带护照", folded: true, children: [{ id: "a1", title: "第 1 天 <东京>", children: [] }] },
+            { id: "b", title: "预算", priority: 1, children: [] },
           ],
         },
       },
     ]);
-    expect(left).toEqual({ floating: 1, relations: 1, summaries: 0, boundaries: 1, extras: 2 });
+    expect(left).toEqual({ floating: 1, relations: 1, summaries: 0, boundaries: 1, extras: 1 });
     expect(() => readXmind(strToU8("not a zip"))).toThrow();
     expect(() => readXmind(zip({ "a.txt": "x" }))).toThrow();
   });
@@ -579,7 +581,7 @@ describe("XMind", () => {
         drawingId: "mindmap",
         data: {
           center: "产品 <规划>",
-          branches: [{ id: "a", label: "目标", children: [{ id: "a1", label: "增长 & 留存", children: [{ id: "a11", label: "新用户" }] }] }],
+          branches: [{ id: "a", label: "目标", priority: "p1", note: "季度 <OKR>", collapsed: true, children: [{ id: "a1", label: "增长 & 留存", children: [{ id: "a11", label: "新用户" }] }] }],
         },
       },
       { id: "note", bounds: { x: 900, y: 0, width: 100, height: 40 }, drawingId: "label", data: { text: "旁注" } },
@@ -593,7 +595,7 @@ describe("XMind", () => {
     expect(read.sheets[0].root).toEqual({
       id: "drawy-2",
       title: "产品 <规划>",
-      children: [{ id: "a", title: "目标", children: [{ id: "a1", title: "增长 & 留存", children: [{ id: "a11", title: "新用户", children: [] }] }] }],
+      children: [{ id: "a", title: "目标", priority: 2, note: "季度 <OKR>", folded: true, children: [{ id: "a1", title: "增长 & 留存", children: [{ id: "a11", title: "新用户", children: [] }] }] }],
     });
     // XMind 8 reads content.xml, which says the same.
     const { "content.json": _, ...legacy } = files;

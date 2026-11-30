@@ -54,8 +54,8 @@ export class History {
   }
 
   /** A hand edit saved: the work before it and after. A step on the same values as the last,
-   * close after it, joins it. */
-  record(before: Work, after: Work) {
+   * close after it, joins it, as does one that `joins` the step it follows from. */
+  record(before: Work, after: Work, joins = false) {
     if (this.moving) return;
     const edit = revert(before, after);
     if (isEmptyEdit(edit)) return;
@@ -63,7 +63,7 @@ export class History {
       now = Date.now();
     this.future = [];
     const last = this.past.at(-1);
-    if (last && last.key === key && now - last.at < TOGETHER_MS && last.after.revision === before.revision) {
+    if (last && last.after.revision === before.revision && (joins || (last.key === key && now - last.at < TOGETHER_MS))) {
       last.after = after;
       last.at = now;
     } else {
@@ -117,7 +117,7 @@ export class History {
       const saved = await this.ctx.edits.commit((w) => {
         const edit = revert(w, to);
         return isEmptyEdit(edit) ? null : edit;
-      }, to.revision);
+      }, { back: to.revision });
       const v = this.ctx.view;
       if (step.selection && v) v.select(step.selection.modules.filter((id) => Object.values(to.scenes).some((s) => s.modules.some((m) => m.id === id))), step.selection.links);
       return saved !== undefined;

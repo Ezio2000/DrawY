@@ -99,7 +99,7 @@ export default function PhoneWorkPage({ session, asking, feedback, go }: ShellPr
         <TopBar session={session} back={() => go("/")} open={show} undo={undo} />
         {retyping && stage.current && (
           <Retype
-            key={retyping.moduleId + ":" + retyping.text}
+            key={[retyping.moduleId, retyping.path, retyping.text].join(":")}
             pointed={retyping}
             stage={stage.current}
             done={retyped}

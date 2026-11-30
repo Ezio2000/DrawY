@@ -4027,10 +4027,14 @@
       "mindmap",
       "brainstorm",
       "outline",
-      "topic map"
+      "topic map",
+      "测试用例",
+      "测试点",
+      "test cases",
+      "XMind"
     ],
     "category": "drawing/structure",
-    "about": "A mind map: a central idea with branches to either side, each branch in its own colour, its points written on the ends of curved lines, as many levels deep as the outline goes. For brainstorms, the facets of a topic and outlines.",
+    "about": "A mind map: a central idea with branches to either side, each branch in its own colour, its points written on the ends of curved lines, as many levels deep as the outline goes; a point can carry a priority tag (P0 to P3) and a note, and can be folded. For brainstorms, the facets of a topic, outlines and test cases. People can save the mind maps of a scene from the export menu as an XMind file, one sheet each, so a request for XMind is met by drawing with this.",
     "tags": [
       "structure",
       "mind map",
@@ -4089,7 +4093,8 @@
             },
             {
               "id": "lestm",
-              "label": "估算"
+              "label": "估算",
+              "note": "先估数量级，再精算"
             }
           ]
         },
@@ -4157,6 +4162,66 @@
                 "zh": "颜色",
                 "en": "Colour"
               }
+            },
+            "priority": {
+              "type": "choice",
+              "label": {
+                "zh": "优先级",
+                "en": "Priority"
+              },
+              "quick": true,
+              "options": [
+                {
+                  "value": "p0",
+                  "label": {
+                    "zh": "P0",
+                    "en": "P0"
+                  }
+                },
+                {
+                  "value": "p1",
+                  "label": {
+                    "zh": "P1",
+                    "en": "P1"
+                  }
+                },
+                {
+                  "value": "p2",
+                  "label": {
+                    "zh": "P2",
+                    "en": "P2"
+                  }
+                },
+                {
+                  "value": "p3",
+                  "label": {
+                    "zh": "P3",
+                    "en": "P3"
+                  }
+                },
+                {
+                  "value": "none",
+                  "label": {
+                    "zh": "无",
+                    "en": "None"
+                  }
+                }
+              ]
+            },
+            "note": {
+              "type": "text",
+              "long": true,
+              "label": {
+                "zh": "备注",
+                "en": "Note"
+              }
+            },
+            "collapsed": {
+              "type": "boolean",
+              "label": {
+                "zh": "折叠",
+                "en": "Folded"
+              }
             }
           },
           "children": "children",
@@ -4167,7 +4232,7 @@
           "label": "",
           "children": []
         },
-        "description": "[{label, color?, children?: [nodes like this]}]: each point can have points of its own; the first half of the branches go right, the rest left"
+        "description": "[{label, color?, priority?: \"p0\"…\"p3\", note?, collapsed?, children?: [nodes like this]}]: each point can have points of its own; priority is a tag before the words (p0 strongest), note shows on hover, collapsed hides its points behind their count; the first half of the branches go right, the rest left"
       },
       "color": {
         "type": "color",

@@ -45,6 +45,8 @@ export type Pointed =
       place: () => { rect: DOMRect; size: number };
     }
   | { kind: "picture"; moduleId: string; material: string };
+/** How far from a place in a tree, in screen pixels, a topic dragged there still goes in. */
+const DROP_REACH = 56;
 /** Where an end of a link would bind at a point: the end, where it lands on the scene, and
  * the outline it lands on (to show), if any. */
 export interface Binding {
@@ -93,8 +95,9 @@ export interface CanvasOptions {
   parts?: "editing" | "always";
   /** A place for a new item of a list pressed (its "+"), inside a module. */
   insert?: (at: { moduleId: string; list: string; index: number }) => void;
-  /** An item of a list dragged to another place in it. */
-  reorder?: (at: { moduleId: string; list: string; item: string | number; to: number }) => void;
+  /** An item of a list dragged to another place in it, or of a tree into another list of
+   * the same tree (`into`, a topic of a mind map to another branch), at `to` in that list. */
+  reorder?: (at: { moduleId: string; list: string; item: string | number; to: number; into?: string }) => void;
   /** A reference's handle dropped on an item it can refer to, as a message's end on a lifeline. */
   retarget?: (at: { moduleId: string; path: string; to: string }) => void;
   /** A value dragged by its handle to another: a number, or a place on a map. */
@@ -262,6 +265,7 @@ export class Canvas {
   private slotMark?: HTMLButtonElement;
   private nearSlot: { list: string; index: number; at: Point } | null = null;
   private handleMarks: HTMLButtonElement[] = [];
+  private toggleMarks: HTMLButtonElement[] = [];
   private dropLine = document.createElement("div");
   private target = document.createElement("div");
   private outlines: HTMLDivElement[] = [];
@@ -388,7 +392,7 @@ export class Canvas {
     | { kind: "erase"; hit: Set<string>; last: { x: number; y: number } }
     | { kind: "press" }
     /** An item of a module's list dragged along its rows to another place. */
-    | { kind: "reorder"; moduleId: string; list: string; item: string | number; axis: "x" | "y"; to?: number }
+    | { kind: "reorder"; moduleId: string; list: string; item: string | number; axis: "x" | "y"; to?: number; into?: string; tree: boolean }
     /** A handle of a part dragged: onto an item it can refer to, or along to change a value. */
     | {
         kind: "handle";
@@ -1978,10 +1982,40 @@ export class Canvas {
       mark.style.display = h ? "grid" : "none";
       if (h) Object.assign(mark.style, on(h.at));
     });
+    // What turns on and off in the module selected (a topic folded) is pressed on its mark.
+    const toggles = this.shownToggles()?.toggles ?? [];
+    while (this.toggleMarks.length < toggles.length) {
+      const mark = control(
+        { editToggle: String(this.toggleMarks.length) },
+        fingers() ? 40 : 18,
+        `width:13px;height:13px;border-radius:50%;border:1.5px solid ${ACCENT};background:rgba(255,255,255,.35)`,
+        /^en/i.test(document.documentElement.lang) ? "Fold or open" : "折叠或展开",
+      ) as HTMLButtonElement;
+      mark.style.zIndex = "5";
+      mark.style.cursor = "pointer";
+      this.element.append(mark);
+      this.toggleMarks.push(mark);
+    }
+    this.toggleMarks.forEach((mark, i) => {
+      const g = toggles[i];
+      mark.style.display = g ? "grid" : "none";
+      if (g) Object.assign(mark.style, on(g.at));
+    });
     const slot = this.slotMark!;
     const near = this.nearSlot;
     slot.style.display = near && this.editing && !this.gesture && this.tool === "select" ? "grid" : "none";
     if (near) Object.assign(slot.style, on(near.at));
+  }
+  /** The toggles of the one module selected while editing, in order. */
+  private shownToggles() {
+    const moduleId = this.editing && !this.gesture && this.tool === "select" && this.selection.length === 1 ? this.selection[0] : undefined;
+    const map = moduleId ? this.renderer.editMap(moduleId) : undefined;
+    return moduleId && map ? { moduleId, toggles: map.toggles } : undefined;
+  }
+  /** Turns the value a module's toggle at `path` stands for on or off. */
+  toggle(moduleId: string, path: string) {
+    const m = this.renderer.instances.get(moduleId);
+    if (m) this.options.setValue?.({ moduleId, path, value: !getAt(this.drawnData(m), path) });
   }
   /** The handles marked, in order: those of the parts selected, or with only the module
    * selected while editing, those of its own values (a gauge's reading, a now line) that
@@ -2012,6 +2046,24 @@ export class Canvas {
     const f = fieldAt(drawingOf(this.renderer.work, m.drawingId)?.params ?? {}, `${list}.0.${field}`);
     return f?.type === "ref" ? f.to : undefined;
   }
+  /** The schema of the items of a list in a module's data. */
+  private listItem(m: Instance, list: string) {
+    const f = fieldAt(drawingOf(this.renderer.work, m.drawingId)?.params ?? {}, list);
+    return f?.type === "list" ? f.item : undefined;
+  }
+  /** Where an item being dragged can go: a place in its own list along its axis, or, for a
+   * topic of a tree, the nearest place in any list of the same tree but its own branches,
+   * if the pointer is near one; elsewhere it goes nowhere. */
+  private dropSlot(map: EditMap, g: Extract<NonNullable<Canvas["gesture"]>, { kind: "reorder" }>, p: Point) {
+    if (!g.tree) return this.nearestSlot(map, g.list, p, g.axis);
+    const m = this.renderer.instances.get(g.moduleId)!;
+    const kind = this.listItem(m, g.list);
+    const own = `${g.list}.${typeof g.item === "number" ? g.item : "#" + g.item}`;
+    const reach = DROP_REACH / this.camera.scale;
+    return map.slots
+      .filter((s) => (s.list === g.list || this.listItem(m, s.list) === kind) && !s.list.startsWith(own + ".") && Math.hypot(s.at.x - p.x, s.at.y - p.y) <= reach)
+      .sort((a, b) => Math.hypot(a.at.x - p.x, a.at.y - p.y) - Math.hypot(b.at.x - p.x, b.at.y - p.y))[0];
+  }
   /** The places for new items of a list a module offers, along an axis. */
   private nearestSlot(map: EditMap, list: string, p: Point, axis: "x" | "y") {
     return map.slots
@@ -2033,6 +2085,40 @@ export class Canvas {
     if (!marked) return undefined;
     return { kind: "text", moduleId, text: marked.textContent?.trim() ?? "", path: marked.getAttribute("data-edp-text")!, place: () => placeOf(marked) };
   }
+  /** The part of a module an arrow key goes to from a part. Items under one another (a
+   * tree's nodes, a mind map's topics, which name their parent in their path) are gone
+   * through as the tree goes: across to the items under it or to the one it is under, along
+   * to the next of its own list on its side; anything else is the nearest part that way (more
+   * that way than off to the side), straight that way counting once and off to the side twice. */
+  partToward(moduleId: string, path: string, way: "left" | "right" | "up" | "down"): PartPick | null {
+    const map = this.renderer.editMap(moduleId);
+    const from = map?.parts.find((p) => p.path === path);
+    if (!map || !from) return null;
+    const mid = (b: Bounds) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
+    const o = mid(from.box);
+    const [ax, sign] = ({ left: ["x", -1], right: ["x", 1], up: ["y", -1], down: ["y", 1] } as const)[way];
+    const side = ax === "x" ? "y" : "x";
+    const others = map.parts
+      .filter((p) => p.path !== path)
+      .map((p) => {
+        const c = mid(p.box);
+        return { p, ahead: (c[ax] - o[ax]) * sign, off: Math.abs(c[side] - o[side]) };
+      })
+      .filter((x) => x.ahead > 1);
+    // An item is under a part when its path goes on from the part's list of items by one item.
+    const under = (q: string, p: { path: string; children?: string }) => {
+      const list = itemOf(q)?.list;
+      return !!list && (list === p.children || parsePath(list).length === parsePath(p.path).length + 1 && list.startsWith(p.path + "."));
+    };
+    const closest = (xs: typeof others) => xs.sort((a, b) => a.off - b.off || a.ahead - b.ahead)[0];
+    const list = itemOf(path)?.list;
+    const pick =
+      ax === "x"
+        ? (closest(others.filter((x) => under(x.p.path, from))) ?? others.find((x) => under(path, x.p)))
+        : closest(others.filter((x) => itemOf(x.p.path)?.list === list).map((x) => ({ ...x, off: x.ahead + 2 * x.off })));
+    const best = pick ?? others.filter((x) => x.ahead >= x.off).map((x) => ({ ...x, score: x.ahead + 2 * x.off })).sort((a, b) => a.score - b.score)[0];
+    return best ? { moduleId, path: best.p.path } : null;
+  }
   /** What a module offers to edit, measured where it is drawn now. */
   editMap(moduleId: string) {
     return this.renderer.editMap(moduleId);
@@ -2040,6 +2126,17 @@ export class Canvas {
   /** Words of a module's data its drawing shows without marking them as that data. */
   unmarked(moduleId: string) {
     return this.renderer.unmarked(moduleId);
+  }
+  /** The size a module's drawing needs to show its data without crowding it, if it said. */
+  needs(moduleId: string) {
+    return this.renderer.needs(moduleId);
+  }
+  /** The modules drawn smaller than their drawings need, with what they need. */
+  crowded() {
+    return [...this.renderer.instances.values()].flatMap((m) => {
+      const needs = this.renderer.needs(m.id);
+      return needs && (needs.width > m.bounds.width + 1 || needs.height > m.bounds.height + 1) ? [{ moduleId: m.id, bounds: { ...m.bounds }, needs }] : [];
+    });
   }
   /** Whether parts of modules can be selected now. */
   private get partsOn() {
@@ -2542,6 +2639,15 @@ export class Canvas {
       this.gesture = { ...start, kind: "press" };
       return capture();
     }
+    // A toggle of the module selected turns its value on or off.
+    const editToggle = control?.dataset.editToggle;
+    const toggles = editToggle !== undefined ? this.shownToggles() : undefined;
+    const flip = toggles?.toggles[Number(editToggle)];
+    if (toggles && flip) {
+      this.toggle(toggles.moduleId, flip.path);
+      this.gesture = { ...start, kind: "press" };
+      return capture();
+    }
     // A handle of a part selected, or of the module, is dragged: onto what it can refer to, or along.
     const editHandle = control?.dataset.editHandle;
     const shown = editHandle !== undefined ? this.shownHandles() : undefined;
@@ -2614,7 +2720,8 @@ export class Canvas {
       const reorder = under && map?.parts.find((p) => p.path === under.path)?.reorder;
       const item = under && itemOf(under.path);
       if (chosen && reorder && item) {
-        this.gesture = { ...start, pickPart: under, kind: "reorder", moduleId: m.id, list: item.list, item: item.item, axis: reorder };
+        const tree = this.listItem(m, item.list)?.type === "tree";
+        this.gesture = { ...start, pickPart: under, kind: "reorder", moduleId: m.id, list: item.list, item: item.item, axis: reorder, tree };
         return capture();
       }
       const anchor = !under && map ? this.anchorAt(map, e.clientX, e.clientY) : undefined;
@@ -3120,12 +3227,15 @@ export class Canvas {
       Object.assign(this.target.style, { display: "block", left: on.x + "px", top: on.y + "px", width: on.width + "px", height: on.height + "px" });
     };
     if (g.kind === "reorder") {
-      const slot = this.nearestSlot(map, g.list, p, g.axis);
+      const slot = this.dropSlot(map, g, p);
       g.to = slot?.index;
+      g.into = slot?.list;
       const part = map.parts.find((q) => q.path === `${g.list}.${typeof g.item === "number" ? g.item : "#" + g.item}`);
       if (!slot || !part) return void (this.dropLine.style.display = "none");
       // The line across where it would go.
-      const across = g.axis === "y" ? { left: x + part.box.x * scale, top: y + slot.at.y * scale - 1, width: part.box.width * scale, height: 2 } : { left: x + slot.at.x * scale - 1, top: y + part.box.y * scale, width: 2, height: part.box.height * scale };
+      // Into another list, the line starts where its items do.
+      const left = slot.list === g.list ? part.box.x : slot.at.x;
+      const across = g.axis === "y" ? { left: x + left * scale, top: y + slot.at.y * scale - 1, width: part.box.width * scale, height: 2 } : { left: x + slot.at.x * scale - 1, top: y + part.box.y * scale, width: 2, height: part.box.height * scale };
       Object.assign(this.dropLine.style, { display: "block", left: across.left + "px", top: across.top + "px", width: across.width + "px", height: across.height + "px" });
       return;
     }
@@ -3347,8 +3457,12 @@ export class Canvas {
     if (g.moved && g.kind === "reorder" && g.to !== undefined) {
       const list = getAt(this.drawnData(this.renderer.instances.get(g.moduleId)!), g.list);
       const from = Array.isArray(list) ? (typeof g.item === "number" ? g.item : list.findIndex((x) => (x as { id?: unknown })?.id === g.item)) : -1;
-      const to = from >= 0 && g.to > from ? g.to - 1 : g.to;
-      if (from >= 0 && to !== from) this.options.reorder?.({ moduleId: g.moduleId, list: g.list, item: g.item, to });
+      if (g.into && g.into !== g.list) {
+        if (from >= 0) this.options.reorder?.({ moduleId: g.moduleId, list: g.list, item: g.item, to: g.to, into: g.into });
+      } else {
+        const to = from >= 0 && g.to > from ? g.to - 1 : g.to;
+        if (from >= 0 && to !== from) this.options.reorder?.({ moduleId: g.moduleId, list: g.list, item: g.item, to });
+      }
     }
     if (g.moved && g.kind === "create" && g.to !== undefined) {
       const map = this.renderer.editMap(g.moduleId);

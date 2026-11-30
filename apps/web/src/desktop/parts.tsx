@@ -86,7 +86,7 @@ export function Topbar({
         module: shownName(s.work, m),
         trail: trailOf(s.work, m, part.path)
           .filter((step) => step.place !== undefined)
-          .map((step) => `${step.label?.[t.locale] ?? step.key} ${step.place}`),
+          .map((step) => step.named ?? `${step.label?.[t.locale] ?? step.key} ${step.place}`),
       };
     },
     same,
