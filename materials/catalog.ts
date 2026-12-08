@@ -464,49 +464,33 @@ CREATE TABLE IF NOT EXISTS releases(source TEXT NOT NULL, release TEXT NOT NULL,
       unknown,
     };
   }
-  /** A page of what a viewer may see: by a query's relevance, or newest first. The page is
-   * read from the database, so a later page costs what the first does. */
+  /** A page of what a viewer may see: newest first, or with a query, the hits an author
+   * searching for it gets, in the same order. Without a query the page is read from the
+   * database, so a later page costs what the first does. */
   browse(query: string, scope: Scope, page: number, size: number) {
     const { sql: where, params } = this.where(scope);
-    const words = [...new Set(terms(query, true))];
-    if (query.trim() && !words.length) return { items: [], total: 0 };
     const offset = (page - 1) * size;
-    if (!words.length) {
-      // The viewer's own come first, then the rest, each newest first: two ranges an index
-      // reads in order, so a deep page costs a walk along the index, not a sort of all.
-      const count = (extra: string) =>
-        Number((this.sql(`SELECT COUNT(*) AS c FROM materials m WHERE ${where} AND ${extra}`).get(params) as { c: number }).c);
-      const page = (extra: string, limit: number, skip: number) =>
-        limit <= 0
-          ? []
-          : (this.sql(
-              `SELECT m.n, m.head, m.owner, m.status, m.uses, m.version FROM materials m WHERE ${where} AND ${extra}
-               ORDER BY m.created DESC, m.n DESC LIMIT :size OFFSET :offset`,
-            ).all({ ...params, size: limit, offset: skip }) as unknown as Row[]);
-      const mine = "m.owner IS NOT NULL AND m.owner = COALESCE(:user, '')",
-        rest = "(m.owner IS NULL OR m.owner != COALESCE(:user, ''))";
-      const own = scope.user ? count(mine) : 0;
-      const total = own + count(rest);
-      const first = page(mine, Math.min(size, own - offset), offset);
-      const rows = [...first, ...page(rest, size - first.length, Math.max(0, offset - own))];
-      return { items: rows.map(parse), total };
+    if (query.trim()) {
+      const { hits } = this.search(query, scope, Infinity);
+      return { items: hits.slice(offset, offset + size).map((h) => h.material), total: hits.length };
     }
-    // Every word must be there, as a person filtering a shelf expects.
-    const q = words.map((w) => `"${w.replaceAll('"', '""')}"`).join(" AND ");
-    const total = Number(
-      (
-        this.sql(`SELECT COUNT(*) AS c FROM search s JOIN materials m ON m.n = s.rowid WHERE search MATCH :q AND ${where}`).get({
-          ...params,
-          q,
-        }) as { c: number }
-      ).c,
-    );
-    const rows = this.sql(
-      `SELECT m.n, m.head, m.owner, m.status, m.uses, m.version FROM search s JOIN materials m ON m.n = s.rowid
-       WHERE search MATCH :q AND ${where}
-       ORDER BY EXISTS(SELECT 1 FROM names x WHERE x.n = m.n AND x.key = :key) DESC,
-         bm25(search, ${Object.values(FIELDS).join(", ")}), m.n LIMIT :size OFFSET :offset`,
-    ).all({ ...params, q, key: key(query), size, offset }) as unknown as Row[];
+    // The viewer's own come first, then the rest, each newest first: two ranges an index
+    // reads in order, so a deep page costs a walk along the index, not a sort of all.
+    const count = (extra: string) =>
+      Number((this.sql(`SELECT COUNT(*) AS c FROM materials m WHERE ${where} AND ${extra}`).get(params) as { c: number }).c);
+    const read = (extra: string, limit: number, skip: number) =>
+      limit <= 0
+        ? []
+        : (this.sql(
+            `SELECT m.n, m.head, m.owner, m.status, m.uses, m.version FROM materials m WHERE ${where} AND ${extra}
+             ORDER BY m.created DESC, m.n DESC LIMIT :size OFFSET :offset`,
+          ).all({ ...params, size: limit, offset: skip }) as unknown as Row[]);
+    const mine = "m.owner IS NOT NULL AND m.owner = COALESCE(:user, '')",
+      rest = "(m.owner IS NULL OR m.owner != COALESCE(:user, ''))";
+    const own = scope.user ? count(mine) : 0;
+    const total = own + count(rest);
+    const first = read(mine, Math.min(size, own - offset), offset);
+    const rows = [...first, ...read(rest, size - first.length, Math.max(0, offset - own))];
     return { items: rows.map(parse), total };
   }
   /** A style's public pictures, most used first, a few at most. */
