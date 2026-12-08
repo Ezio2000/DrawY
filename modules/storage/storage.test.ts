@@ -1,5 +1,5 @@
 import { fixture, workEdit } from "../runtime/fixture.ts";
-import { beforeEach, afterEach, describe, it, expect } from "vitest";
+import { beforeEach, afterEach, describe, it, expect, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,6 +20,16 @@ import { register, login, createInvites } from "../identity/index.ts";
 import { createApp } from "../../apps/server/app.ts";
 import { serveLibrary, picture } from "@drawy/materials/testing";
 import { library as client } from "../materials/index.ts";
+// An exported page inlines the built runtime; these tests read only its data, so they run
+// without a build.
+vi.mock("node:fs/promises", async (original) => {
+  const fs = await original<typeof import("node:fs/promises")>();
+  return {
+    ...fs,
+    readFile: ((path: unknown, ...rest: never[]) =>
+      path === "dist/runtime/runtime.js" ? Promise.resolve("") : fs.readFile(path as string, ...rest)) as typeof fs.readFile,
+  };
+});
 let dir: string, db: Storage, library: ReturnType<typeof serveLibrary>;
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "drawy-test-"));
