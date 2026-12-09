@@ -130,9 +130,9 @@ function trimmed(img: HTMLImageElement) {
     height: Math.min(height, y1 + pad) - y0,
   };
 }
-/** The drawing on a card of paper the size social posts take, with its title above and
- * where it was made below, so it reads on its own wherever it is shared. */
-async function card(png: Blob, title: string, credit: string, [W, H]: readonly [number, number]) {
+/** The drawing on a card of paper the size social posts take, with its title above,
+ * so it reads on its own wherever it is shared. */
+async function card(png: Blob, title: string, [W, H]: readonly [number, number]) {
   const img = await image(png);
   const canvas = document.createElement("canvas");
   canvas.width = W;
@@ -140,7 +140,6 @@ async function card(png: Blob, title: string, credit: string, [W, H]: readonly [
   const ctx = canvas.getContext("2d")!;
   const css = getComputedStyle(document.body);
   const serif = css.getPropertyValue("--font-serif").trim() || "Georgia, serif";
-  const sans = css.getPropertyValue("--font").trim() || "system-ui, sans-serif";
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, W, H);
   const pad = Math.round(Math.min(W, H) * 0.07);
@@ -151,9 +150,8 @@ async function card(png: Blob, title: string, credit: string, [W, H]: readonly [
   const head = lines(ctx, title, W - pad * 2, 2);
   head.forEach((l, i) => ctx.fillText(l, pad, pad + i * size * 1.25));
   const top = pad + head.length * size * 1.25 + size * 0.6;
-  const foot = Math.round(size * 0.42);
-  const bottom = H - pad - foot * 1.8;
-  // The drawing, as large as fits between title and credit.
+  const bottom = H - pad;
+  // The drawing, as large as fits below the title.
   const box = trimmed(img);
   const k = Math.min((W - pad * 2) / box.width, (bottom - top) / box.height);
   const w = box.width * k,
@@ -170,15 +168,6 @@ async function card(png: Blob, title: string, credit: string, [W, H]: readonly [
     h,
   );
   URL.revokeObjectURL(img.src);
-  ctx.font = `${foot}px ${sans}`;
-  ctx.fillStyle = "#87867f";
-  ctx.textBaseline = "alphabetic";
-  ctx.textAlign = "right";
-  ctx.fillText(credit, W - pad, H - pad);
-  ctx.fillStyle = "#c8553d";
-  ctx.beginPath();
-  ctx.arc(W - pad - ctx.measureText(credit).width - foot * 0.9, H - pad - foot * 0.35, foot * 0.28, 0, Math.PI * 2);
-  ctx.fill();
   return blobOf(canvas, "image/png");
 }
 /** A PNG as a JPEG on paper: smaller, and without the transparency chat apps turn black. */
@@ -318,7 +307,7 @@ export function useExports({
         const stem = name.replace(/\.png$/, "");
         if (format === "png") save(blob, name);
         else if (format === "jpeg") save(await jpeg(blob), stem + ".jpg");
-        else save(await card(blob, title, w.credit, cards[format]), `${stem} · ${w[format]}.png`);
+        else save(await card(blob, title, cards[format]), `${stem} · ${w[format]}.png`);
       }
       close();
     } catch (e) {

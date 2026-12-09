@@ -412,9 +412,7 @@ export function createApp(storage: Storage) {
       sceneId,
       await readFile("dist/runtime/runtime.js", "utf8"),
       origin,
-      english
-        ? { back: "Back to", credit: "Made with DrawY" }
-        : { back: "返回", credit: "用 DrawY 绘制" },
+      english ? { back: "Back to" } : { back: "返回" },
     );
     return c.body(page, 200, {
       "Content-Type": "text/html; charset=utf-8",
