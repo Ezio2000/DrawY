@@ -14,7 +14,7 @@ export function standaloneDocument(
   sceneId: string,
   runtime: string,
   origin: string,
-  words: { back: string; credit: string },
+  words: { back: string },
 ) {
   const data = json({ work, sceneId });
   const titles = json(
@@ -32,9 +32,7 @@ body{font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-se
 #chrome button{display:none;padding:6px 12px;border:0;border-radius:999px;background:rgba(20,20,19,.06);font:inherit;cursor:pointer}
 #chrome button:hover{background:rgba(20,20,19,.1)}
 #chrome b{font-family:Georgia,"Songti SC",serif;font-weight:500;font-size:17px}
-#credit{position:fixed;z-index:20;right:16px;bottom:12px;font-size:12px;color:#87867f}
-#credit a{color:inherit}
-</style></head><body><div id="chrome"><button id="up"></button><b id="title"></b></div><div id="stage"></div><div id="credit">${escape(words.credit)}</div>
+</style></head><body><div id="chrome"><button id="up"></button><b id="title"></b></div><div id="stage"></div>
 <script>
 window.drawyData=${data};
 (function(){
