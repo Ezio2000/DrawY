@@ -16,7 +16,7 @@ export const guides: Record<GuideTopic, { when: string; text: string }> = {
 Drawing API:
 - api.data: instance parameters. api.width, api.height: module size. api.theme: the work's style tokens (ink, muted, accent, accent2, paper, stroke, font).
 - api.svg('<svg viewBox="0 0 ...">...</svg>') returns an SVG element. api.html('<style>...</style><div>...</div>') returns local DOM. Normal DOM methods and event handlers work.
-- api.material(id, {width, height, fit, align, color}) returns a picture material fitted by its visible content into the module or the given box, standing on the box's bottom edge unless align is "center" or "top"; color inks a recolourable icon.
+- api.material(id, {width, height, fit, align, color, edge}) returns a picture material fitted by its visible content into the module or the given box, standing on the box's bottom edge unless align is "center" or "top"; color inks a recolourable icon. A whole scene keeps its own edges; edge: "feather" fades them into the paper, which suits only a small scene set as a vignette among other pictures.
 - api.materials[id] gives {url, width, height, anchors} of each picture in the work, for compositions such as <image href> inside your own SVG; anchors are named points normalized to the visible content.
 - await api.draw(id, data, {width, height}) returns another drawing's element, the work's own or the library's, sized to the module unless a size is given. Read a library drawing's card with read_materials first.
 - api.effect(id) returns "url(#…)" for a filter, fill or marker attribute. await api.mermaid(source) returns a rendered diagram.

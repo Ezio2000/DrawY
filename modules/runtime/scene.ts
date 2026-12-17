@@ -49,8 +49,9 @@ export interface PictureOptions {
   fit?: "contain" | "cover";
   /** Ink for an icon drawn in currentColor. */
   color?: string;
-  /** How a whole painted picture meets the paper: feathered by default, or hard. */
-  edge?: "feather" | "hard";
+  /** How a whole painted picture meets the paper: at its own edges, or
+   * feathered into it. */
+  edge?: "hard" | "feather";
   /** Where a picture sits when the box is taller than it: on the bottom edge, as things
    * stand on the ground, unless centred or hung from the top. */
   align?: "bottom" | "center" | "top";
@@ -267,8 +268,8 @@ export class SceneRenderer {
       o.align ?? "bottom"
     ];
     img.style.cssText = `position:absolute;max-width:none;left:${(width - m.width * k) / 2 - c.x * fw * k}px;top:${top - c.y * fh * k}px;width:${fw * k}px;height:${fh * k}px`;
-    // A painted picture fades into the paper instead of showing its rectangle.
-    if (m.opaque && o.edge !== "hard") {
+    // A painted picture asked to fades into the paper instead of showing its rectangle.
+    if (m.opaque && o.edge === "feather") {
       const fade = (to: string) =>
         `linear-gradient(to ${to},transparent,#000 8%,#000 92%,transparent)`;
       img.style.maskImage =

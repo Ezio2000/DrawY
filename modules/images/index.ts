@@ -14,7 +14,7 @@ export const pictureRequestSchema = z.object({
   type: z
     .enum(["object", "figure", "scene", "texture", "icon"])
     .describe(
-      "How the picture will be used: object, figure and icon are cut-outs on transparency to place, move and label; scene is a vignette whose edges fade into paper; texture is a seamless surface",
+      "How the picture will be used: object, figure and icon are cut-outs on transparency to place, move and label; scene is a whole picture painted to all four edges; texture is a seamless surface",
     ),
   depicts: z
     .string()
@@ -149,7 +149,7 @@ function promptFor(
       "One character, centred, filling most of the frame with a small even margin, isolated on a fully transparent background; no scenery, ground, cast shadow or frame.",
     icon: "One simple symbol, centred, filling most of the frame, on a fully transparent background; no scenery or frame.",
     scene:
-      "A self-contained vignette: the scene fills the frame, but its edges dissolve softly into plain off-white paper; no border, no frame.",
+      "A whole scene painted full-bleed: the setting continues at full strength and detail to all four edges and corners, even where the medium or a style reference leaves paper bare around its picture; no faded or blurred edges, no vignette, no paper margin, no border, no frame.",
     texture: "A seamless full-bleed surface with no focal subject.",
   }[r.type];
   // The images are sent in this order: what to work from, then what to look like.

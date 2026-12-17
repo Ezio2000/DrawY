@@ -879,6 +879,30 @@
         ],
         "description": "contain shows the whole picture; cover fills the box"
       },
+      "edge": {
+        "type": "choice",
+        "label": {
+          "zh": "图片边缘",
+          "en": "Picture edge"
+        },
+        "options": [
+          {
+            "value": "hard",
+            "label": {
+              "zh": "清晰",
+              "en": "Crisp"
+            }
+          },
+          {
+            "value": "feather",
+            "label": {
+              "zh": "羽化",
+              "en": "Feathered"
+            }
+          }
+        ],
+        "description": "for a whole scene: hard keeps its edges; feather fades them into the paper, only for a small vignette among other pictures"
+      },
       "color": {
         "type": "color",
         "label": {
@@ -891,7 +915,8 @@
     "defaults": {
       "captionSize": 15,
       "shadow": false,
-      "fit": "contain"
+      "fit": "contain",
+      "edge": "hard"
     }
   },
   {

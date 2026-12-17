@@ -243,9 +243,8 @@ return api.html(
 };
 
 /** A picture brought in from another tool, its whole file filling the box with its margins
- * and hard edges, as that tool showed it. The library's picture drawing fits a picture by
- * its visible content and feathers a painted one into the paper, which would change an
- * imported picture's size, place and edges. */
+ * as that tool showed it. The library's picture drawing fits a picture by its visible
+ * content, which would change an imported picture's size and place. */
 export const importedPicture: Drawing = {
   id: "imported-picture",
   name: "导入的图片",
